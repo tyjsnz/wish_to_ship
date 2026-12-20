@@ -1,0 +1,87 @@
+export interface ApiClientErrorBody {
+  error: {
+    code: string;
+    message: string;
+    requestId: string;
+    details?: {
+      fields?: Record<string, string[]>;
+      [key: string]: unknown;
+    };
+  };
+}
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId: string | null;
+  readonly fields: Record<string, string[]>;
+
+  constructor(status: number, body: ApiClientErrorBody) {
+    super(body.error.message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = body.error.code;
+    this.requestId = body.error.requestId;
+    this.fields = body.error.details?.fields ?? {};
+  }
+}
+
+export async function readApiResponse<T>(response: Response): Promise<T> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const candidate = payload as Partial<ApiClientErrorBody> | null;
+    if (
+      candidate?.error &&
+      typeof candidate.error.code === "string" &&
+      typeof candidate.error.message === "string" &&
+      typeof candidate.error.requestId === "string"
+    ) {
+      throw new ApiClientError(
+        response.status,
+        candidate as ApiClientErrorBody,
+      );
+    }
+    throw new Error("请求失败，请稍后重试。");
+  }
+
+  return payload as T;
+}
+
+export async function apiRequest<T>(
+  url: string,
+  options: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown },
+): Promise<T> {
+  const response = await fetch(url, {
+    method: options.method,
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      ...(options.method === "GET"
+        ? {}
+        : { "Content-Type": "application/json" }),
+    },
+    ...(options.method === "GET"
+      ? {}
+      : { body: JSON.stringify(options.body ?? {}) }),
+  });
+  return readApiResponse<T>(response);
+}
+
+export function messageFromClientError(
+  error: unknown,
+  fallback = "操作失败，请稍后重试。",
+): string {
+  if (error instanceof ApiClientError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return fallback;
+}

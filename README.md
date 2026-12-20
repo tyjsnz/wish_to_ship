@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前是 **M0：工程基础**。认证、工作区、Wish 和后续业务尚未实现。请查看 [实施状态](docs/IMPLEMENTATION_STATUS.md) 与 [实施计划](docs/IMPLEMENTATION_PLAN.md)。
+> 当前是 **M1：身份、工作区与权限**。邮箱魔法链接登录、私有工作区、成员/角色、邀请与服务端审计已经实现。Wish、Evidence、Brief、Build、Delivery 与 AI 尚未实现，不能把原型或后续计划当作已有能力。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -13,12 +13,13 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 - [产品需求 PRD](docs/PRD.md)
 - [技术设计](docs/TECHNICAL_DESIGN.md)
 - [数据库参考结构](db/schema.sql)
-- [API 契约草案](api/openapi.yaml)
+- [API 契约](api/openapi.yaml)
 - [里程碑任务](docs/AGENT_TASKS.md)
 - [验收测试](docs/ACCEPTANCE_TESTS.md)
 - [UI 规范](docs/UI_DESIGN.md)
 - [已确认的计划口径](docs/adr/0001-accepted-plan-decisions.md)
 - [M0 工程基线与变更计划](docs/adr/0002-m0-engineering-baseline.md)
+- [M1 身份、工作区与权限实现裁决](docs/adr/0003-m1-identity-workspace-implementation.md)
 - [跨机器交接手册（Windows + DeepSeek Harness）](HANDOFF.md)
 - [仓库 Agent 约束](AGENTS.md)
 
@@ -28,111 +29,146 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 
 - Next.js 16 App Router、React 19、TypeScript 严格模式
 - PostgreSQL 17、Prisma 7、`@prisma/adapter-pg`
+- Auth.js（`next-auth`）数据库会话 + 邮箱一次性魔法链接、`@auth/prisma-adapter`
 - Tailwind CSS 4 与可访问的组件原语
-- Auth.js（M1 接入）、Zod
-- Vitest、Playwright
+- Zod、Vitest、Playwright
 - pnpm、Docker Compose、GitHub Actions
 
 ## 环境要求
 
-- Node.js **22.12+ 或 24 LTS**；Prisma 7 不支持中间的 Node 23。仓库的 `.nvmrc` 指向 24。
+- Node.js **24 LTS**（或 22.12+；Prisma 7 不支持中间的 Node 23）。仓库的 `.nvmrc` 指向 24。
 - pnpm 12.4.1（由 `packageManager` 声明）。
-- 使用容器路径时安装 Docker Desktop / Docker Engine 与 Compose。
+- 使用容器路径时安装 Docker Desktop / Docker Engine 与 Compose。**容器运行时仍未在本项目验证**。
 - 宿主机路径需要可用的 PostgreSQL 17。
+- M1 起 `AUTH_SECRET` 必填且至少 32 字符；本地/测试还必须有 `AUTH_URL` 与邮件捕获设置。
 
 ## 从零启动
 
-### 容器路径
+### 宿主机开发（Windows 无 Docker 的完整步骤见 HANDOFF §4）
 
 ```bash
 cp .env.example .env
-docker compose up --build
-```
-
-打开 <http://localhost:3000>。Compose 启动 PostgreSQL，`migrate` 服务执行迁移与幂等 seed，随后启动 Web。应用健康检查是 <http://localhost:3000/health>。
-
-停止服务：`docker compose down`。需要清空本地数据库卷时使用 `docker compose down -v`。
-
-### 宿主机开发
-
-```bash
-cp .env.example .env
-docker compose up -d postgres
-pnpm install
+# 编辑 .env：把 AUTH_SECRET 换成随机值，例如 openssl rand -base64 32
+# 可选；若系统 Node/pnpm 版本不符，先切换到 Node 24 和 pnpm 12.4.1
+pnpm install --frozen-lockfile
 pnpm db:migrate:deploy
 pnpm db:seed
 pnpm dev
 ```
 
-如果没有 Docker，可以使用本机 PostgreSQL 17；创建一个名为 `wishship` 的数据库并让 `.env` 的 `DATABASE_URL` 指向它。`prisma.config.ts` 会把 `?schema=public` 解析为适配器的 schema，而不会把它误传给 libpq。
+打开 <http://localhost:3000>，访问 `/sign-in` 输入邮箱。本地默认 `EMAIL_PROVIDER=file`，登录与邀请邮件会保存到 `.tmp/mail` 下的 JSON 文件（仓库已忽略）。打开邮件正文中的一次性链接即可完成登录；控制台不会输出 Token 或链接。首次登录自动创建 `app_users` 资料，之后可以创建私有工作区并邀请成员。
 
-Windows 无 Docker 的逐项步骤（Node/pnpm、PostgreSQL 服务、.env、PowerShell 命令）见 [交接手册的 Windows 配置章节](HANDOFF.md#4-windows无-docker配置步骤)。
+宿主机 Windows 的逐项步骤（Node/pnpm、PostgreSQL 服务、`.env`、PowerShell 命令）见 [交接手册的 Windows 配置章节](HANDOFF.md#4-windows无-docker配置步骤)。
 
-首次运行时，在 `.env` 中为 `AUTH_SECRET` 写入随机值（例如 `openssl rand -base64 32`）。M0 不读取它，但 M1 接入认证后会要求它；不要提交 `.env` 或任何真实密钥。
+### 容器路径（配置存在；运行时待有 Docker 的环境补验）
+
+```bash
+cp .env.example .env
+# 编辑 .env：必须把 AUTH_SECRET 换成 32+ 字符真实随机值；占位符在 production 会被拒绝
+docker compose up --build
+```
+
+打开 <http://localhost:3000>。Compose 会启动 PostgreSQL、应用迁移与幂等 seed，再启动 Web；本地邮件捕获写入 `mail_capture` 卷，可在容器内 `/app/.tmp/mail` 查看。M1 的容器运行时和真实邮件投递没有在本项目执行，不能据此声称生产部署已验收。
+
+停止服务：`docker compose down`。需要清空本地数据库卷时使用 `docker compose down -v`。
+
+## 认证与邮件
+
+- **认证库**：Auth.js 负责邮箱魔法链接 Token、数据库会话、Cookie、CSRF 与 `/api/auth/*`。业务层只从 `getActor()` 获取应用用户，不接受客户端提供的角色/工作区授权依据。
+- **登录与退出**：`/sign-in` 请求邮件；`/sign-in/check-email` 提示检查邮箱；工作区壳页提供退出按钮。
+- **本地邮件捕获器**：`EMAIL_PROVIDER=file`，输出目录由 `EMAIL_CAPTURE_DIR` 指定（默认 `.tmp/mail`）。文件包含原始登录/邀请链接，必须保持忽略，不能提交或公开。
+- **生产邮件**：`EMAIL_PROVIDER=resend`，配合 `EMAIL_PROVIDER_API_KEY` 与已核验的 `EMAIL_FROM`。M1 未验证真实 Resend 投递；生产环境的 `file` 被拒绝，只有 Playwright 配置会在 `NODE_ENV=production` 的本地构建服务上显式设置 `ALLOW_LOCAL_EMAIL_CAPTURE=true`。
+- **邀请规则**：随机 Token 只出现在邮件与链接中，数据库只存 SHA-256 哈希；邀请 7 天过期、单次使用，必须已登录且邮箱匹配。过期/重复/撤销 Token 均有确定拒绝结果。
+- **不记录敏感内容**：结构化日志和 API 错误日志不写邮箱全文、Token、邀请链接或 Cookie；邀请 Token 路径段在错误日志中替换为 `[REDACTED]`。
 
 ## 常用命令
 
-| 命令                                | 用途                                       |
-| ----------------------------------- | ------------------------------------------ |
-| `pnpm dev`                          | 本地开发服务器                             |
-| `pnpm build` / `pnpm start`         | 生产构建与启动                             |
-| `pnpm format` / `pnpm format:check` | 格式化 / 只检查                            |
-| `pnpm lint`                         | ESLint，禁止 warning                       |
-| `pnpm typecheck`                    | TypeScript                                 |
-| `pnpm test:unit`                    | 纯单元测试                                 |
-| `pnpm test:integration`             | 使用真实 PostgreSQL 的集成测试             |
-| `pnpm test`                         | 单元 + 集成                                |
-| `pnpm test:e2e`                     | Playwright；需先 `pnpm build` 并配置数据库 |
-| `pnpm verify`                       | 格式、Lint、类型、单元与集成检查           |
-| `pnpm db:generate`                  | 生成 Prisma Client                         |
-| `pnpm db:migrate:deploy`            | 应用已有迁移                               |
-| `pnpm db:migrate --name <name>`     | 创建开发迁移                               |
-| `pnpm db:seed`                      | 执行可重复的 seed                          |
-| `pnpm db:reset`                     | 重置本地数据库并重新 seed（仅本地）        |
+| 命令                                | 用途                                             |
+| ----------------------------------- | ------------------------------------------------ |
+| `pnpm dev`                          | 本地开发服务器                                   |
+| `pnpm build` / `pnpm start`         | 生产构建与启动                                   |
+| `pnpm format` / `pnpm format:check` | 格式化 / 只检查                                  |
+| `pnpm lint`                         | ESLint，禁止 warning                             |
+| `pnpm typecheck`                    | TypeScript                                       |
+| `pnpm test:unit`                    | 纯单元测试                                       |
+| `pnpm test:integration`             | 使用真实 PostgreSQL 的集成测试                   |
+| `pnpm test`                         | 单元 + 集成                                      |
+| `pnpm test:e2e`                     | Playwright；需先构建并配置数据库与 `AUTH_SECRET` |
+| `pnpm verify`                       | 格式、Lint、类型、单元与集成检查                 |
+| `pnpm db:generate`                  | 生成 Prisma Client                               |
+| `pnpm db:migrate:deploy`            | 应用已有迁移                                     |
+| `pnpm db:migrate --name <name>`     | 创建开发迁移                                     |
+| `pnpm db:seed`                      | 执行可重复的 seed                                |
+| `pnpm db:reset`                     | 重置本地数据库并重新 seed（仅本地）              |
 
 第一次运行 Playwright 前安装浏览器：`pnpm exec playwright install chromium`。
 
-集成测试和 seed 必须连接真实 PostgreSQL，不会退回到 SQLite 或内存数据库。CI 使用 PostgreSQL 17 服务容器；本地测试使用 `.env` 中的 `DATABASE_URL`。测试数据不得指向生产库。
+`pnpm test:e2e` 默认使用 `http://localhost:3000` 并启动 `next start`。如果本机 3000 端口被占用，可以设置 `E2E_PORT`，例如 PowerShell：
+
+```powershell
+$env:E2E_PORT = "3100"
+pnpm test:e2e
+```
+
+E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式的本地测试服务中启用文件邮件捕获，并从同一个本地捕获目录读取一次性链接。测试辅助设置只在 Playwright 配置里生效，生产入口没有免认证或默认文件邮件捕获。
+
+集成测试和 seed 必须连接真实 PostgreSQL，不会退回到 SQLite 或内存数据库。本地测试使用 `.env` 中的 `DATABASE_URL`；测试数据不得指向生产库。
 
 ## 环境变量
 
 `.env.example` 是可复制模板，`.env` 被忽略。
 
-- `DATABASE_URL`：唯一的必需业务连接配置，当前用于 M0 数据库探测。
-- `APP_URL`：应用公开地址。
-- `AUTH_SECRET`：M1 起重用；现在可先填随机值。
-- `EMAIL_*`、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置。M0 不调用任何外部 Provider，留空即可。
+- `DATABASE_URL`：PostgreSQL 连接配置（`?schema=public` 由 Prisma 适配器解析）。
+- `APP_URL`：公开的应用地址。
+- `AUTH_URL`：Auth.js 回调与登录链接使用的规范 origin；本地为 `http://localhost:3000`。
+- `AUTH_SECRET`：**M1 必填**，至少 32 字符；生产/容器拒绝模板占位符。生成后用密钥管理注入，不能提交。
+- `EMAIL_PROVIDER`：`file`（仅本地/测试）或 `resend`（生产适配器）；未填时非 production 默认 file，production 必须显式配置。
+- `EMAIL_CAPTURE_DIR`：本地捕获目录，默认 `.tmp/mail`。
+- `EMAIL_PROVIDER_API_KEY`、`EMAIL_FROM`：Resend 适配器使用的密钥与发件人；真实密钥只在部署环境设置。
+- `ALLOW_LOCAL_EMAIL_CAPTURE`：仅 Playwright 本地测试服务在 production 模式下允许 `file` 的显式保护值；正常生产不得启用。
+- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M1 不调用 AI Provider 或对象存储。
 - `NEXT_OUTPUT=standalone`：仅容器构建使用，`Dockerfile` 已设置。
 
-`lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。
+`lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。Auth.js 配置懒初始化，构建阶段不需要数据库或运行时密钥。
 
 ## 目录与边界
 
 ```text
-app/          页面与 Route Handler（只做协议、认证上下文和响应映射）
-components/   可复用 UI 与页面布局，不访问数据库
-lib/          配置、数据库连接、HTTP 错误外壳、日志、通用工具
-prisma/       Prisma schema、版本化迁移、seed
-tests/        单元、真实数据库集成、Playwright E2E
-docs/         原始交付资料、计划、ADR、实施状态
+app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
+  api/auth/         Auth.js 认证路由
+  api/v1/           M1 工作区、成员、邀请 API
+  sign-in/          登录与检查邮箱
+  workspaces/       工作区列表、Overview、Members
+  invitations/      登录后接受邀请
+components/         可访问 UI、认证表单、成员管理客户端组件与页面壳
+lib/auth/           Auth.js 配置
+lib/config/         环境校验
+lib/db/             数据库适配器、健康检查
+lib/http/           统一错误、请求 ID、JSON 校验、同源保护
+lib/providers/email 邮件端口、本地捕获器与 Resend 适配器
+modules/auth/       Actor、身份映射、Token 工具
+modules/access/     工作区角色策略
+modules/workspace/  工作区/成员/邀请应用服务与校验
+modules/audit/      审计写入
+prisma/             schema、版本化迁移与 seed
+tests/              单元、真实数据库集成、Playwright E2E
+docs/               产品/工程/ADR/实施状态
 ```
 
-后续业务模块将放在 `modules/<domain>/`。模块边界与依赖方向见 [实施计划](docs/IMPLEMENTATION_PLAN.md)。UI 参考 `prototype/index.html` 的视觉方向，但不复制其内联脚本或演示数据。
+## M1 已提供
 
-## M0 已提供的基础
+- Auth.js 邮箱魔法链接登录、数据库会话、Cookie/CSRF 与退出；应用用户按不可变 `auth_subject` 映射。
+- 私有工作区创建与真实成员关系；Owner / Admin / Member 服务端权限矩阵。
+- 每个工作区唯一 Owner、最后 Owner 保护，以及显式、原子的所有权转移。
+- 成员列表、角色调整/移除、邀请/撤销/接受；邀请 Token 只存哈希、7 天过期、单次使用且邮箱匹配。
+- 跨工作区/不存在资源统一 404，不泄漏标题、成员或存在性；API 使用统一 `{ error: { code, message, details?, requestId } }`。
+- 成员变更、所有权转移、邀请生命周期与审计同事务；导航和页面只展示服务端授权查询结果或真实空态。
+- 单元、真实 PostgreSQL 集成与 Chromium E2E：权限、最后 Owner、并发转移、邀请过期/复用/不匹配、日志脱敏与完整魔法链接流程。
 
-- 带 CI 的 Next.js 工程与质量工具。
-- 统一错误格式 `{ error: { code, message, details?, requestId } }`、请求 ID 响应头和日志脱敏基础。
-- `GET /health`：真实检查 PostgreSQL 连接；数据库不可用时返回不带内部细节的 503。
-- `lib/db/prisma.ts`：PostgreSQL 连接池、schema 参数处理与开发态单例。
-- 可版本化的 Prisma migration 流程；M0 基线迁移只启用参考结构需要的 `pgcrypto`。seed 不插入虚构用户或市场数据。
-- 可访问、响应式的公共页面壳与品牌设计令牌。
-- Vitest 单元/集成、Playwright E2E、Docker Compose 和 CI 基础。
-
-M1 才接入认证、工作区成员和租户隔离。本仓库目前没有可用的登录、提交需求或参与验证功能，也不会显示无后端支撑的按钮。
+**M1 不包含**：Wish 提交/搜索/详情、Evidence、评估、Brief、Build、Delivery、Feedback、通知、支付、AI 或复杂社交。这些仍按里程碑顺序等待后续验收。
 
 ## 贡献与安全
 
-- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。
-- 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字。
+- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。M1 工作区数据全部是私有的，公共壳不读取用户/工作区数据。
+- 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字；`.env`、`.tmp`、生成的 Prisma Client、`.next` 与测试报告均被忽略。
 - 每个里程碑完成时运行质量检查并更新 [实施状态](docs/IMPLEMENTATION_STATUS.md)；未通过的检查不能标为完成。

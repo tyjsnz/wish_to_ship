@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public foundation shell", () => {
-  test("renders the product idea without fabricated market data", async ({
+  test("renders the M1 public shell without fabricated market data", async ({
     page,
   }) => {
     const response = await page.goto("/");
@@ -11,7 +11,7 @@ test.describe("public foundation shell", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "从真实问题开始建造",
     );
-    await expect(page.getByText("建设中 · 工程基础")).toBeVisible();
+    await expect(page.getByText("M1 · 身份与工作区").first()).toBeVisible();
     await expect(page.getByText("公开问题", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("navigation", { name: "页面导航" }),
@@ -41,7 +41,7 @@ test.describe("public foundation shell", () => {
       page.getByRole("heading", { name: "一条围绕真实证据的闭环" }),
     ).toBeInViewport();
 
-    await page.getByRole("link", { name: "当前进展", exact: true }).click();
+    await page.getByRole("link", { name: "查看当前进展" }).click();
     await expect(page).toHaveURL(/#current-stage$/);
     await expect(
       page.getByRole("heading", { name: /先把地基做稳/ }),

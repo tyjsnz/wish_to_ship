@@ -395,6 +395,23 @@ paths:
         '201': { description: Feedback saved }
         '403': { $ref: '#/components/responses/Forbidden' }
   /workspaces:
+    get:
+      tags: [Workspaces]
+      operationId: listMyWorkspaces
+      summary: List only workspaces the current user belongs to
+      responses:
+        '200':
+          description: Current user's workspace memberships
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WorkspaceView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: [Workspaces]
       operationId: createWorkspace
@@ -411,8 +428,127 @@ paths:
                 slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,48}$' }
                 description: { type: string, maxLength: 1000 }
       responses:
-        '201': { description: Workspace created }
+        '201':
+          description: Workspace created; the current user is its only Owner
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspace]
+                properties:
+                  workspace: { $ref: '#/components/schemas/WorkspaceView' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /workspaces/{workspaceSlug}/members:
+    get:
+      tags: [Workspaces]
+      operationId: listWorkspaceMembers
+      summary: List members and (for Owner/Admin) pending invitations
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceSlug'
+      responses:
+        '200':
+          description: Authorized workspace member view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceMembersView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /workspaces/{workspaceSlug}/members/{userId}:
+    patch:
+      tags: [Workspaces]
+      operationId: updateWorkspaceMemberRole
+      summary: Change a non-Owner role (Owner only; Admin/Member roles)
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceSlug'
+        - $ref: '#/components/parameters/WorkspaceMemberUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: '#/components/schemas/MemberRole' }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Updated member role
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member]
+                properties:
+                  member: { $ref: '#/components/schemas/WorkspaceMember' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Workspaces]
+      operationId: removeWorkspaceMember
+      summary: Remove a non-Owner member allowed by the actor role
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceSlug'
+        - $ref: '#/components/parameters/WorkspaceMemberUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Member removed; audit written in the same transaction
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, userId]
+                properties:
+                  removed: { type: boolean }
+                  userId: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /workspaces/{workspaceSlug}/transfer-ownership:
+    post:
+      tags: [Workspaces]
+      operationId: transferWorkspaceOwnership
+      summary: Explicit ownership transfer (current Owner only)
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceSlug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Target is now the only Owner; previous Owner is Admin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ownerUserId]
+                properties:
+                  ownerUserId: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /workspaces/{workspaceSlug}/invitations:
     post:
@@ -435,23 +571,74 @@ paths:
                 email: { type: string, format: email }
                 role: { type: string, enum: [admin, member] }
       responses:
-        '201': { description: Invitation created and email queued }
+        '201':
+          description: Invitation created, hashed, audited, and sent through EmailProvider
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitation]
+                properties:
+                  invitation: { $ref: '#/components/schemas/CreatedInvitation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { description: Invitation recorded but email delivery failed; invitation stays pending }
+  /workspaces/{workspaceSlug}/invitations/{invitationId}/revoke:
+    post:
+      tags: [Workspaces]
+      operationId: revokeWorkspaceInvitation
+      summary: Revoke a pending invitation allowed by the actor role
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceSlug'
+        - $ref: '#/components/parameters/WorkspaceInvitationId'
+      responses:
+        '200':
+          description: Invitation revoked; cannot be accepted anymore
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked, invitationId]
+                properties:
+                  revoked: { type: boolean }
+                  invitationId: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /workspace-invitations/{token}/accept:
     post:
       tags: [Workspaces]
       operationId: acceptWorkspaceInvitation
-      security: []
-      summary: Accept an invitation after authentication and token verification
+      summary: Accept an invitation as the authenticated matching-email user
       parameters:
         - in: path
           name: token
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Invitation accepted; authenticated user added to workspace }
+        '200':
+          description: Invitation accepted once; membership and audit created atomically
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: object
+                    required: [workspaceSlug, workspaceName, role]
+                    properties:
+                      workspaceSlug: { type: string }
+                      workspaceName: { type: string }
+                      role: { $ref: '#/components/schemas/InvitationRole' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { description: Invitation expired }
   /deliveries/{deliveryId}/review:
     post:
       tags: [Deliveries]
@@ -486,7 +673,12 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Workspace overview }
+        '200':
+          description: Authorized workspace overview with real member counts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 components:
@@ -509,6 +701,21 @@ components:
     BriefId:
       in: path
       name: briefId
+      required: true
+      schema: { type: string, format: uuid }
+    WorkspaceSlug:
+      in: path
+      name: workspaceSlug
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,48}$' }
+    WorkspaceMemberUserId:
+      in: path
+      name: userId
+      required: true
+      schema: { type: string, format: uuid }
+    WorkspaceInvitationId:
+      in: path
+      name: invitationId
       required: true
       schema: { type: string, format: uuid }
   responses:
@@ -736,3 +943,81 @@ components:
             id: { type: string, format: uuid }
             status: { type: string, enum: [submitted, accepted, changes_requested, rejected] }
             createdAt: { type: string, format: date-time }
+    WorkspaceRole:
+      type: string
+      enum: [owner, admin, member]
+    MemberRole:
+      type: string
+      enum: [admin, member]
+    InvitationRole:
+      type: string
+      enum: [admin, member]
+    WorkspaceView:
+      type: object
+      required: [id, slug, name, description, visibility, role, memberCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        visibility: { type: string, enum: [private, public] }
+        role: { $ref: '#/components/schemas/WorkspaceRole' }
+        memberCount: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WorkspaceOverview:
+      allOf:
+        - $ref: '#/components/schemas/WorkspaceView'
+        - type: object
+          required: [pendingInvitationCount]
+          properties:
+            pendingInvitationCount:
+              type: [integer, 'null']
+              minimum: 0
+              description: Null for Member; real non-expired pending count for Owner/Admin
+    WorkspaceMember:
+      type: object
+      required: [userId, displayName, email, role, joinedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/WorkspaceRole' }
+        joinedAt: { type: string, format: date-time }
+    WorkspaceInvitation:
+      type: object
+      required: [id, invitedEmail, role, status, expiresAt, createdAt, invitedByName]
+      properties:
+        id: { type: string, format: uuid }
+        invitedEmail: { type: string, format: email }
+        role: { $ref: '#/components/schemas/InvitationRole' }
+        status: { type: string, enum: [pending] }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        invitedByName: { type: string }
+    CreatedInvitation:
+      allOf:
+        - $ref: '#/components/schemas/WorkspaceInvitation'
+        - type: object
+          required: [delivery]
+          properties:
+            delivery: { type: string, enum: [sent] }
+    WorkspaceMembersView:
+      type: object
+      required: [workspace, currentRole, members, invitations]
+      properties:
+        workspace:
+          type: object
+          required: [id, slug, name]
+          properties:
+            id: { type: string, format: uuid }
+            slug: { type: string }
+            name: { type: string }
+        currentRole: { $ref: '#/components/schemas/WorkspaceRole' }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/WorkspaceMember' }
+        invitations:
+          type: array
+          description: Empty for Member; real pending invitations for Owner/Admin
+          items: { $ref: '#/components/schemas/WorkspaceInvitation' }

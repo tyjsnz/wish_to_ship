@@ -1,5 +1,6 @@
-// M0 establishes Prisma and migration tooling only.
-// Business entities and their constraints are added by the milestone that owns them.
+// M0 established Prisma and migration tooling.
+// M1 owns authentication identities, app profiles, workspaces, memberships,
+// invitations, and audit. Later milestones add their own domain models.
 
 generator client {
   provider     = "prisma-client"
@@ -9,4 +10,153 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// Auth.js-owned identity tables. They are separate from the product profile
+// (`AppUser`) and keep authentication concerns replaceable.
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime? @map("email_verified") @db.Timestamptz(6)
+  image         String?
+  appUser       AppUser?
+  accounts      Account[]
+  sessions      Session[]
+
+  @@map("auth_users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime @db.Timestamptz(6)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("auth_sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime @db.Timestamptz(6)
+
+  @@unique([identifier, token])
+  @@map("auth_verification_tokens")
+}
+
+model AppUser {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authSubject         String                @unique @map("auth_subject")
+  email               String                @unique
+  displayName         String                @map("display_name")
+  avatarUrl           String?               @map("avatar_url")
+  bio                 String?
+  isPlatformModerator Boolean               @default(false) @map("is_platform_moderator")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime?             @map("deleted_at") @db.Timestamptz(6)
+  authUser            User                  @relation(fields: [authSubject], references: [id], onDelete: Cascade)
+  workspacesOwned     Workspace[]           @relation("WorkspaceOwner")
+  memberships         WorkspaceMembership[]
+  invitationsSent     WorkspaceInvitation[] @relation("InvitationInviter")
+  invitationsAccepted WorkspaceInvitation[] @relation("InvitationAcceptor")
+  auditLogs           AuditLog[]
+
+  @@map("app_users")
+}
+
+model Workspace {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String                @unique
+  name        String
+  description String?
+  ownerUserId String                @map("owner_user_id") @db.Uuid
+  visibility  String                @default("private")
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  archivedAt  DateTime?             @map("archived_at") @db.Timestamptz(6)
+  owner       AppUser               @relation("WorkspaceOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  memberships WorkspaceMembership[]
+  invitations WorkspaceInvitation[]
+  auditLogs   AuditLog[]
+
+  @@index([ownerUserId])
+  @@index([createdAt])
+  @@map("workspaces")
+}
+
+model WorkspaceMembership {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  role        String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        AppUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_memberships")
+}
+
+model WorkspaceInvitation {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  invitedEmail String    @map("invited_email")
+  invitedBy    String    @map("invited_by") @db.Uuid
+  role         String    @default("member")
+  tokenHash    String    @unique @map("token_hash")
+  status       String    @default("pending")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedBy   String?   @map("accepted_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  inviter      AppUser   @relation("InvitationInviter", fields: [invitedBy], references: [id], onDelete: Restrict)
+  acceptor     AppUser?  @relation("InvitationAcceptor", fields: [acceptedBy], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+  @@index([invitedEmail])
+  @@map("workspace_invitations")
+}
+
+model AuditLog {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId   String?    @map("actor_user_id") @db.Uuid
+  workspaceId   String?    @map("workspace_id") @db.Uuid
+  action        String
+  entityType    String     @map("entity_type")
+  entityId      String?    @map("entity_id") @db.Uuid
+  changeSummary Json       @default("{}") @map("change_summary") @db.JsonB
+  requestId     String?    @map("request_id")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor         AppUser?   @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
 }

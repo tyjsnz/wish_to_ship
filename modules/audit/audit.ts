@@ -1,0 +1,31 @@
+import type { Prisma } from "@/lib/generated/prisma/client";
+
+export type AuditEntityType =
+  "workspace" | "workspace_membership" | "workspace_invitation";
+
+export interface AuditEvent {
+  actorUserId: string | null;
+  workspaceId: string | null;
+  action: string;
+  entityType: AuditEntityType;
+  entityId: string;
+  changeSummary: Prisma.InputJsonValue;
+  requestId?: string;
+}
+
+export async function writeAudit(
+  tx: Prisma.TransactionClient,
+  event: AuditEvent,
+): Promise<void> {
+  await tx.auditLog.create({
+    data: {
+      actorUserId: event.actorUserId,
+      workspaceId: event.workspaceId,
+      action: event.action,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      changeSummary: event.changeSummary,
+      requestId: event.requestId ?? null,
+    },
+  });
+}

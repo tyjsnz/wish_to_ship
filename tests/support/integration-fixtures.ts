@@ -1,0 +1,118 @@
+import { randomUUID } from "node:crypto";
+
+import { getPrismaClient } from "@/lib/db/prisma";
+import type { Actor } from "@/modules/auth/types";
+import { ensureAppUserForAuthUser } from "@/modules/auth/identity";
+import type { EmailMessage, EmailProvider } from "@/lib/providers/email/types";
+
+export interface TestIdentity {
+  actor: Actor;
+  authUserId: string;
+  email: string;
+}
+
+export class MemoryEmailProvider implements EmailProvider {
+  readonly messages: EmailMessage[] = [];
+  failNext = false;
+
+  async send(message: EmailMessage): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error(
+        "Simulated provider failure with private recipient data.",
+      );
+    }
+    this.messages.push(message);
+  }
+}
+
+export function uniqueSlug(prefix = "team"): string {
+  return `${prefix}-${randomUUID().slice(0, 8)}`;
+}
+
+export function extractInvitationToken(text: string): string {
+  const match = text.match(/\/invitations\/([A-Za-z0-9_-]{43})/);
+  if (!match?.[1]) {
+    throw new Error("Invitation link was not found in the captured email.");
+  }
+  return match[1];
+}
+
+export class IntegrationFixture {
+  private readonly authUserIds = new Set<string>();
+  private readonly workspaceIds = new Set<string>();
+
+  trackWorkspace(id: string): void {
+    this.workspaceIds.add(id);
+  }
+
+  async identity(label: string): Promise<TestIdentity> {
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+    const safeLabel = label.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const email = `${safeLabel}-${suffix}@example.test`;
+    const authUserId = `test-${safeLabel}-${suffix}`;
+    const prisma = getPrismaClient();
+    await prisma.user.create({
+      data: {
+        id: authUserId,
+        email,
+        emailVerified: new Date(),
+      },
+    });
+    this.authUserIds.add(authUserId);
+    const actor = await ensureAppUserForAuthUser({ id: authUserId, email });
+    return { actor, authUserId, email };
+  }
+
+  async cleanup(): Promise<void> {
+    const prisma = getPrismaClient();
+    const authUserIds = [...this.authUserIds];
+    const appUsers =
+      authUserIds.length === 0
+        ? []
+        : await prisma.appUser.findMany({
+            where: { authSubject: { in: authUserIds } },
+            select: { id: true },
+          });
+    const appUserIds = appUsers.map((user) => user.id);
+
+    const ownedWorkspaceIds =
+      appUserIds.length === 0
+        ? []
+        : (
+            await prisma.workspace.findMany({
+              where: {
+                OR: [
+                  { ownerUserId: { in: appUserIds } },
+                  { memberships: { some: { userId: { in: appUserIds } } } },
+                ],
+              },
+              select: { id: true },
+            })
+          ).map((workspace) => workspace.id);
+
+    const workspaceIds = [
+      ...new Set([...this.workspaceIds, ...ownedWorkspaceIds]),
+    ];
+    if (workspaceIds.length > 0) {
+      await prisma.auditLog.deleteMany({
+        where: { workspaceId: { in: workspaceIds } },
+      });
+      await prisma.workspace.deleteMany({
+        where: { id: { in: workspaceIds } },
+      });
+    }
+    if (appUserIds.length > 0) {
+      await prisma.auditLog.deleteMany({
+        where: { actorUserId: { in: appUserIds } },
+      });
+      await prisma.appUser.deleteMany({ where: { id: { in: appUserIds } } });
+    }
+    if (authUserIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: authUserIds } } });
+    }
+
+    this.workspaceIds.clear();
+    this.authUserIds.clear();
+  }
+}

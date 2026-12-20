@@ -4,9 +4,12 @@ import { disconnectPrisma, getPrismaClient } from "../lib/db/prisma";
 
 async function main() {
   await getPrismaClient().$queryRaw`SELECT 1`;
-  // M0 owns no domain data. Seeds with real users or market data are added by
-  // the milestone that owns those entities and must remain repeatable.
-  process.stdout.write("Seed complete: M0 has no domain rows to insert.\n");
+  // M1 intentionally inserts no users, workspaces, or other domain data.
+  // Seeds with real records are added only by the milestone that owns them and
+  // must remain repeatable.
+  process.stdout.write(
+    "Seed complete: M1 inserts no domain rows; database connectivity is OK.\n",
+  );
 }
 
 main()

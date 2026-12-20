@@ -5,226 +5,138 @@
 - 仓库：<https://github.com/tyjsnz/wish_to_ship>
 - 分支：`main`
 - 交接日期：2026-12-21
-- 当前检查点：**M0 工程基础，本地关口通过；M1 尚未开始**
-- 稳定标记：本交接文档所在提交的标签为 `m0-foundation`
+- 当前检查点：**M1 身份、工作区与权限已实现且本地关口通过；M2 未开始**
+- 既有稳定标记：`m0-foundation` 指向 M0 提交 `8515e17`（不要移动/重打）；M1 的提交/标签以实际 Git 历史与 `docs/IMPLEMENTATION_STATUS.md` 为准
+- 最新测试/风险明细：`docs/IMPLEMENTATION_STATUS.md`
 
-> 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。这个仓库、本文和其中的 ADR/实施状态，是跨机器事实来源。若本文与原始产品文档有工程状态上的差异，以最新 `docs/IMPLEMENTATION_STATUS.md` 为准；业务规则以 `docs/PRD.md` 与已经接受的 `docs/adr/0001-accepted-plan-decisions.md` 为准。
+> 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。若工程状态描述不同，以最新 `docs/IMPLEMENTATION_STATUS.md` 为准；业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准。
 
 ## 1. 新机器上的第一步
 
-1. 克隆仓库到建议的纯英文短路径，例如 `C:\dev\wish_to_ship`。
-2. 完整阅读 `AGENTS.md`、本文、`docs/IMPLEMENTATION_STATUS.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/adr/0001-accepted-plan-decisions.md`。
-3. 再按下面的 Windows 步骤配置环境、迁移数据库并执行检查。
-4. **M0 之后默认停在 M1 之前。** 没有用户对 M1 的明确确认，不要开始写认证、工作区或任何业务 schema/API。先核对环境、恢复测试绿灯，并向用户汇报。
-5. 如果用户明确要求继续 M1，严格按 `docs/IMPLEMENTATION_PLAN.md` 的 M1 步骤推进，不要直接开始 M2–M6。
+1. 克隆仓库到纯英文短路径（当前项目目录也可，但请避免路径含空格/特殊字符带来的工具问题）。
+2. 完整阅读 `AGENTS.md`、本文、`docs/IMPLEMENTATION_STATUS.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/adr/0001-accepted-plan-decisions.md`、`docs/adr/0003-m1-identity-workspace-implementation.md`。
+3. 按下面 Windows 步骤配置环境、迁移数据库并执行检查。
+4. **M1 之后默认停在 M2 之前。** 没有用户对 M2 的明确确认，不要开始 Wish 表单、公开搜索、Wish schema/API 或任何 M2 业务代码；按 M2 → M6 顺序推进，不跳级。
+5. 若用户明确要求继续 M2，先按 `docs/IMPLEMENTATION_PLAN.md` C-01/C-07/C-12/C-13 与 `docs/AGENT_TASKS.md` M2 冻结契约、列文件/迁移/测试计划，再实施；不要顺手开始 M3–M6。
+6. 用户已授权 M1 时，Agent 可自行确认实现内技术选择、运行检查与修复失败；但必须报告偏差，不能修改产品规则、验收标准来让测试通过。
 
 ### 可直接交给新会话的开场说明
 
 ```text
-你正在继续 Wish-to-Ship，仓库位于 C:\dev\wish_to_ship。
+你正在继续 Wish-to-Ship，仓库位于当前项目目录。
 先完整阅读 AGENTS.md、HANDOFF.md、docs/IMPLEMENTATION_STATUS.md、
-docs/IMPLEMENTATION_PLAN.md 和 docs/adr/0001-accepted-plan-decisions.md，
-再按 HANDOFF.md 的 Windows 无 Docker 路径核对环境并运行检查。
+docs/IMPLEMENTATION_PLAN.md、docs/adr/0001-accepted-plan-decisions.md、
+docs/adr/0003-m1-identity-workspace-implementation.md，再按 HANDOFF.md 的 Windows 路径核对环境并运行检查。
 
-上一位 Agent 只完成了 M0，M0 的本机检查已通过，但 Docker 路径未验证；
-这台机器没有 Docker，使用本机 PostgreSQL 17，不要要求安装 Docker。
-M1 尚未实现，也没有 M1 的未提交代码。不要根据 PRD 的功能清单一次性实现 M1–M6。
-不要修改产品规则或验收标准来让测试通过。
+目前 M0 与 M1 已实现且本机关口通过：M1 包含 Auth.js 邮箱魔法链接、工作区/成员/角色/邀请/审计与服务端私有隔离。
+M2–M6 尚未实现，也没有 M2 的代码。不要一次性实现 M2–M6，也不要根据 PRD/原型/未来页面把能力当成已实现。
+本机优先使用原生 PostgreSQL 17（Linux/Windows 均不需要 Docker 来开发测试）；Docker 运行时仍未验证，不要声称容器路径已通过。
+不要修改产品规则、状态机或验收标准来让测试通过。
 
-先汇报 git 状态、运行环境、检查和任何偏差。获得用户对 M1 的明确确认后，
-才按 AGENTS.md 与 docs/AGENT_TASKS.md 推进 M1；每个里程碑结束都更新
-docs/IMPLEMENTATION_STATUS.md。
+先汇报 git 状态、运行环境、检查和任何偏差，并等待/确认当前已获授权的里程碑边界。
+只有用户明确确认 M2 后，才按 AGENTS.md、docs/AGENT_TASKS.md 与 M2 计划推进；每个里程碑结束更新 docs/IMPLEMENTATION_STATUS.md。
 ```
 
 ## 2. 不可偏离的产品口径
 
 Wish-to-Ship 是“真实问题发现 → 证据验证 → 可解释评估 → Brief → 建造与交付 → 试用采用”的闭环平台，不是创意社区、众筹/外包市场、付费雇主平台或自动写代码工具。首轮用户是独立工作室和小型软件团队；公共市场负责发现，团队工作区负责验证流程。
 
-### 2.1 核心闭环
+核心闭环：`Wish → Evidence/Validation → 五维 Opportunity Assessment → 人工确认的 Brief → 公开 Build Opportunity → BuildApplication(pending) → 负责人接受后创建 in_progress BuildProject → BuildUpdate/Delivery → 原始需求者/授权测试者真实试用反馈 → delivered/shipped 与 adopted 分离`。
 
-```text
-Wish
-  → Evidence / Validation
-  → 五维 Opportunity Assessment
-  → 人工确认的 Brief
-  → 公开 Build Opportunity
-  → BuildApplication(pending)
-  → 负责人接受后才创建 in_progress 的 BuildProject
-  → BuildUpdate → Delivery
-  → 原始需求者/授权测试者的真实试用反馈
-  → delivered/shipped 与 adopted 分离
-```
+不能跳过的人工关口与安全口径：
 
-不能跳过的人工关口：
+- **证据不是投票。** 样本提供意愿、访谈意愿、试用意愿、工作流数据和付费意愿分别记录；付费意愿不能显示成已付款；MVP 禁止写入 `actual_payment`。没有完整、已确认、允许公开的 Brief 不得进入 `build_ready`；独立/高质量证据采用版本化策略，不能无依据推断或把“愿意提供样本”当收到样本。
+- **申请不等于认领。** pending 存在 BuildApplication；只有负责人接受时才原子创建 `in_progress` BuildProject，并更新 Wish/历史/通知。一个 Brief 可允许多个独立实现，不授予永久独占。
+- **交付不等于采用。** URL 只是交付；`adopted` 必须由原始需求者/显式授权测试者在真实试用后反馈“已试用且解决核心问题”。客户端不能自报授权/试用。
+- **评估可解释。** 每个维度保存 rating、rationale、evidenceRefs；不输出单一黑盒分数，不把 AI 建议当事实。
+- **授权在服务端。** 公共/私有 DTO 分离，公共查询显式白名单；邮箱/电话/联系方式/私有附件/内部评论/私有工作区内容不得进公共 API、搜索、sitemap、未授权模型输入。公开同意要显式且撤回后重新公开要重新确认。跨租户 ID 替换不能泄漏存在性。
+- **状态与审计服务端化。** 状态变化、可见性、成员权限、关键审核变化写历史/审计（actor/动作/对象/时间/摘要/理由）；不能靠 UI 隐藏按钮。不得跳过确定性状态，例如 `submitted → triage → validating`；AT-008 的旧两步冲突必须在 M3 开工前修订。
+- **MVP 不做**：资金托管、悬赏/交易抽成、完整订阅计费、自动写生产代码/部署、复杂社交/私信、公开开发者信用分、企业 SSO、自动合并相似需求。AI 属可选 P1，只在 Provider 接口后、明确工作区授权下使用；M1 **没有** 调用任何 LLM。
+- 不编造市场数据、用户数、付款或验证结果。`prototype/index.html` 仅视觉参考，不能搬生产数据/脚本。
 
-- **证据不是投票。** 样本提供意愿、访谈意愿、试用意愿、工作流数据和付费意愿分别记录；付费意愿不能显示成已付款。MVP 禁止写入 `actual_payment`。
-- **没有足够证据不能直接 `build_ready`。** 至少满足问题/场景、证据、MVP 边界、可测试验收标准等条件；管理员例外必须写明理由并写入历史和审计。没有完整、已确认、允许公开的 Brief，不得进入 `build_ready`。
-- **“独立证据”/“高质量证据”是待实现的策略。** 按 `docs/IMPLEMENTATION_PLAN.md` C-03 的版本化策略实现，不要用无依据的 AI 推断或把“愿意提供样本”当成已收到样本。
-- **申请不等于认领。** 申请保持 `pending`；负责人接受时才原子地更新申请、创建 BuildProject、更新 Wish、写历史和通知。
-- **一个 Brief 可以有多个独立实现项目。** 首版 UI 可暂不开放多项目，数据模型不能锁死；不能授予永久独占权。
-- **交付不等于采用。** 提交 URL 只产生交付。`adopted` 必须由原始需求者或显式授权的测试者提交真实试用且解决核心问题的反馈；未解决、未试用或没有授权测试者都不行。
-- **评估必须可解释。** 五维评估的每个维度保存 `rating`、`rationale` 和证据引用；不输出单一黑盒分数，不把 AI 建议当已验证事实。
+### 2.2 已接受但尚未实现的关键裁决（后续里程碑用）
 
-### 2.2 已接受的具体裁决
-
-这些已在 `docs/adr/0001-accepted-plan-decisions.md` 接受；除非用户重新裁决，不要改变：
-
-1. 状态机以 PRD §6.1 为准。`submitted → triage → validating`，不能直接跳到 `validating`。**AT-008 仍写着直接跳转，必须在 M3 开工前修订为两步测试**，不能为通过旧测试而绕过状态机。
-2. “当前解决办法”按 PRD 保持必填；无方案时允许明确文字“目前没有解决办法”。需要时同步 DTO、迁移约束和表单校验。
-3. 首发认证采用成熟认证库的邮箱魔法链接（Auth.js 方向）；开发/测试使用本地邮件捕获器，生产邮件走独立 Provider。M1 接入并确认安全细节。邀请接受必须已登录且邮箱匹配，数据库只存邀请 Token 哈希。
-4. Owner / Admin / Member 角色和管理权限按 ADR 与计划 C-04；保护最后一名 Owner；平台审核角色独立，`build_ready` 例外只由平台治理角色批准并审计。
-5. pending 写在 BuildApplication；只有接受申请后才创建 `in_progress` BuildProject，并新增项目状态历史表。
-6. `adopted` 必须有授权测试者的正向试用反馈；“授权测试者”必须有明确授权记录，不能由客户端传入布尔值。
-7. 提交交付时进入 `shipped`（有交付物）；交付审核通过不自动等于 `adopted`。交付 API 至少需要一个 http/https 的 demo 或 release 地址、说明、已知限制和验收结果，不能只交一个 summary。
-
-### 2.3 安全、隐私、范围红线
-
-- 所有访问控制必须在服务端；UI 隐藏按钮不算授权。私有 Wish 只能由本人/所属工作区成员访问，跨工作区 ID 替换不得泄漏资源存在性或字段。
-- 公开/私有读模型分开；公共读取从允许字段白名单和经过授权的查询开始，不能取整行后用前端删字段。
-- 邮箱、电话、联系方式、私有附件、内部评论、私有工作区内容不得进公共 API、搜索、站点地图或未经授权的模型输入。
-- 公开可见性需要明确同意；从 public 转 private 后再次公开必须重新确认，不能复用旧同意。公开同意时间戳仅是约束的一部分，服务端必须校验并审计。
-- 用户文本、链接和文件是不可信输入；Markdown/HTML 要净化，外链只允许 http/https。核心规则不依赖 LLM；Provider 默认不接收私有数据。
-- 状态变化、公开可见性、成员权限和关键审核变化须写状态历史/审计，包含 actor、动作、对象、时间、必要变更摘要和理由。
-- **MVP 不做**：资金托管、悬赏支付、交易抽成/分账、完整订阅计费、自动写生产代码、自动部署、复杂社交、私信、公开开发者信用分、企业 SSO、自动合并相似需求。
-- AI 功能属于 P1（补全、相似候选、Brief 草稿），MVP 核心闭环不调用模型。以后只能经独立 Provider 端口调用，严格校验 Schema，人工确认后保存/公开。
-- 不编造市场数据、用户数、付款记录或验证结果。`prototype/index.html` 中的数字只是 UI 演示，不能搬进生产。
+1. 状态机以 PRD §6.1 为准；AT-008 在 M3 前改为 `submitted → triage → validating`。
+2. “当前解决办法”必填，可填“目前没有解决办法”。
+3. 邮箱魔法链接（Auth.js 方向）与本地邮件捕获已在 M1 落地；生产 Provider 是 Resend 适配器（未真实投递验证）。
+4. Owner / Admin / Member、最后 Owner 保护、平台审核角色独立已在 M1 权限层落地（平台审核角色 M1 未做治理 UI）；`build_ready` 例外只由平台治理角色批准并审计。
+5. 接受申请后才创建 `in_progress` BuildProject（M4/M5）。
+6. Brief 完整/确认/公开条件（M4）。
+7. adopted 需授权测试者正向试用反馈（M5）；Delivery 提交表示 shipped，审核通过不等于 adopted（C-10 在 M5 前仍需确认映射）。
 
 ## 3. 当前里程碑的真实状态
 
-### 已完成：M0 工程基础
+### 已完成：M0 工程基础（既有）
 
-- 单包 Next.js 16 App Router + React 19 + TypeScript 严格模式；没有 monorepo、没有微服务。
-- Tailwind 4、ESLint 9、Prettier 3、Vitest 5、Playwright 1.66。
-- PostgreSQL 17 + Prisma 7.10.1 + `@prisma/adapter-pg`；`DATABASE_URL` 的 `?schema=public` 已经在适配器中处理。
-- 统一错误格式 `{ error: { code, message, details?, requestId } }`；请求 ID 响应头；日志脱敏；未知错误不返回堆栈/SQL。
-- `GET /health` 真实执行数据库检查；成功返回 `{status:"ok",checks:{database:"ok"}}`，DB 不可用时 503。
-- 响应式公共首页壳、404、错误页、跳过链接；没有登录、提交需求或假交互。
-- M0 基线迁移只启用 `pgcrypto`，**没有业务表**。seed 只确认数据库连接，不插入用户或市场数据。
-- Dockerfile、Compose、GitHub Actions 文件已提供；README 与本手册提供 Windows 无 Docker 路径。
+- 单包 Next.js 16 App Router + React 19 + TypeScript strict + Tailwind 4 + ESLint 9/Prettier 3 + Vitest/Playwright。
+- PostgreSQL 17 + Prisma 7.10.1 + `@prisma/adapter-pg`；统一错误包络、请求 ID、日志脱敏、真实 `/health`、响应式公共壳、基线迁移/seed/CI/Docker 文件。
+- M0 本地与远程历史证据见 `docs/IMPLEMENTATION_STATUS.md` 及提交 `8515e17`。
 
-M0 在本机实际跑过的结果（详见 `docs/IMPLEMENTATION_STATUS.md`）：
+### 已完成：M1 身份、工作区与权限（本次）
 
-- 格式、Lint、类型检查通过；
-- 19 个单元测试、5 个真实 PostgreSQL 集成测试、6 个 Playwright Chromium E2E 通过；
-- 在全新数据库上应用迁移成功，seed 连续两次成功；
-- `pnpm build` 成功，`NEXT_OUTPUT=standalone` 构建放到仓库外也能启动并响应 `/`、静态资源、`/health`；
-- 用本机 PostgreSQL 17.12 与 Node 24.24.0 验证。
-- M0 交接提交 `8515e17` 的两次 GitHub Actions 运行（分支推送和标签推送）都在真实托管 runner 上成功；见 [分支推送运行](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675248700) 与 [标签推送运行](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675311022)。
+- `next-auth@5.0.0-beta.32`（Auth.js）+ `@auth/prisma-adapter@2.11.3` + 数据库会话 + 邮箱一次性魔法链接；Nodemailer Provider 仅作为 Auth.js 入口，实际发送经独立 `EmailProvider`。
+- 身份表 `auth_users` / `auth_accounts` / `auth_sessions` / `auth_verification_tokens`；`app_users` 通过不可变 `auth_subject` 一一映射，不信任客户端身份/角色。
+- `workspaces`、`workspace_memberships`、`workspace_invitations`、`audit_logs`；角色 CHECK、合法邮箱/slug 检查、每工作区唯一 Owner、pending 邀请唯一。
+- 服务端 Actor Context、授权查询、统一 API 外壳（动态 params、Zod/JSON、同源 CSRF、请求 ID、日志脱敏）。
+- 工作区创建/列表/Overview/Members；Owner/Admin/Member 策略；最后 Owner 保护；显式、原子、并发安全的所有权转移。
+- 邀请随机 256-bit Token，只存 SHA-256；7 天过期、单次使用、邮箱匹配；创建/撤销/接受、失败确定结果；创建/撤销/接受与审计同事务。
+- 页面 `/sign-in`、`/sign-in/check-email`、`/workspaces`、`/workspaces/[slug]`、`/workspaces/[slug]/members`、`/invitations/[token]`；公共壳和未开放模块诚实空态。
+- 本地文件邮件捕获器和 Resend 适配器（仅假 fetch 单测）；没有真实外发。
+- 实测：verify 通过（formatter/lint/typecheck/unit 9 文件 45 测试/integration 5 文件 16 测试）；build 通过（带本地 env 与无 env 两种）；Chromium E2E 7 测试通过；空库 fresh 迁移 M0→M1、seed×2 通过；Compose 配置校验通过。**详情和命令见 `docs/IMPLEMENTATION_STATUS.md`，不要把这些数字与 M0 数字混淆。**
 
 ### 未完成 / 不要误以为已存在
 
-- **M1–M6 全部业务未实现**：没有 Auth.js 配置、登录页、`app_users`、Workspace、Membership、Invitation、审计表、Wish、Evidence、Brief、Build 等。
-- **Docker/Compose 运行时未验证**：原机器没有 Docker CLI。YAML 语法检查通过，已有一个 CI 配置校验步骤，但未执行 `docker build` 或 `docker compose up`。Windows 机器也不需要为此安装 Docker；使用本机 PostgreSQL。
-- **GitHub Actions 的 M0 检查已实际通过**：证据是提交 `8515e17` 的两次运行。后续每次提交仍需查看自己的真实结果，不能沿用 M0 的绿灯。
-- 当前数据库只有 Prisma 的 `_prisma_migrations` 和 `pgcrypto`；空白业务 schema 是正确状态。
-- 验收 AT-001–AT-025 全部还没通过/未到对应里程碑。AT-008 的两步修订待 M3 前完成。
-- `.env`、数据库数据目录、`.tmp`、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器和测试报告**都不进 Git**，新机器需要重新生成。
+- **M2–M6 全部业务未实现**：Wish、Evidence、Assessment、Brief、Build、Delivery、Feedback、通知、搜索/筛选/公开市场均未实现。`/discover` 等页面是“未开放”说明，不是有数据的市场。
+- **Docker/Compose 运行时未验证**：CLI 存在但 daemon 不可用；仅 config 校验。`docker build`/`compose up`/容器迁移/health/邮件卷需在有 Docker 环境补验。
+- **Resend 真实投递未验证**；没有生产 API Key。M1 不做邮件 outbox/重试队列；Provider 失败时邀请保留 pending，返回 502，管理员需撤销重试（详见状态风险）。
+- 验收 AT-001–AT-025 只有 **AT-021 的 M1 成员范围**通过/覆盖；AT-002/003 需 M2 Wish，其余 Deferred；AT-008 修订仍待 M3 前。不要把 M1 安全/隔离测试说成 P0 业务验收全部通过。
+- `.env`、`.tmp`、数据库数据、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器/报告都不进 Git；新机器重装。本机 `.tmp` 工具/原生 PostgreSQL 数据目录也是忽略的临时物。
 
-### 远端 LICENSE
+### 许可证
 
-仓库初始提交已有 `LICENSE`（**Apache License 2.0**）。它来自项目所有者建立的 GitHub 仓库，交接时原样保留。除非所有者明确要求，不要删除或替换。原 PRD §11/§15 中许可证的“待选择”表述现在由这个仓库 LICENSE 落地；README 和计划的早期“许可证未选”风险评估属于当时状态。
+仓库已有 Apache-2.0 `LICENSE`（项目所有者初始提交），继续保留；除非所有者明确决定，不替换。上线前法律/隐私/删除保留策略审查仍有效（C-14）。
 
 ## 4. Windows（无 Docker）配置步骤
 
-以下命令在 **PowerShell** 中运行。推荐仓库路径 `C:\dev\wish_to_ship`，避免过深或带特殊字符的路径带来的工具问题。
+以下在 PowerShell 运行。当前工作目录可用任何纯英文路径，避免空格/特殊字符。
 
 ### 4.1 前置软件
 
 1. Git for Windows。
-2. **Node.js 24 LTS**（或至少 22.12+）。不要用 Node 23：Prisma 7 的 preinstall 会拒绝 Node 23。验证：
+2. Node.js 24 LTS（或至少 22.12+；Prisma 7 不接受 Node 23）。`node -v`。
+3. pnpm 12.4.1（`packageManager` 声明）。`corepack enable; corepack prepare pnpm@12.4.1 --activate` 或 `npm install -g pnpm@12.4.1`，`pnpm -v`。PowerShell 脚本执行策略禁止时仅在当前进程 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` 或用 `pnpm.cmd`。
+4. PostgreSQL 17 for Windows（EDB 安装器/已有原生服务），把 `C:\Program Files\PostgreSQL\17\bin` 加当前会话 PATH；`psql --version`、`Get-Service postgresql*`。**不需要 Docker**。
+5. 网络/代理按需配置，不提交带凭据的代理 URL。
 
-   ```powershell
-   node -v
-   ```
-
-3. pnpm 12.4.1。先试 Corepack；若本机 Node 安装没有 Corepack 或策略阻止，使用 npm 全局安装：
-
-   ```powershell
-   corepack enable
-   corepack prepare pnpm@12.4.1 --activate
-   # 备选：
-   npm install -g pnpm@12.4.1
-   pnpm -v
-   ```
-
-   若 PowerShell 报“禁止运行脚本”，在当前终端临时绕过即可，不要为此永久关闭系统策略：
-
-   ```powershell
-   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-   ```
-
-   也可以在该终端改用 `pnpm.cmd`。
-
-4. **PostgreSQL 17 for Windows**（EDB 安装器或公司已有服务）。建议安装时记住 `postgres` 超级用户密码与端口（默认 5432），并把 `C:\Program Files\PostgreSQL\17\bin` 加入当前会话 `Path`，这样 `psql` 可用：
-
-   ```powershell
-   $env:Path = "C:\Program Files\PostgreSQL\17\bin;$env:Path"
-   psql --version
-   Get-Service postgresql*
-   ```
-
-   服务停止时以管理员 PowerShell 启动对应服务，例如 `Start-Service postgresql-x64-17`（服务名以实际 `Get-Service` 结果为准）。
-
-5. Git 和 pnpm 如需代理，按公司网络配置；不要把带真实凭据的代理 URL 提交到仓库。
-
-### 4.2 克隆与环境文件
+### 4.2 环境文件
 
 ```powershell
-New-Item -ItemType Directory -Force C:\dev | Out-Null
-Set-Location C:\dev
-git clone https://github.com/tyjsnz/wish_to_ship.git
-Set-Location C:\dev\wish_to_ship
-git status --short
-git log -1 --oneline
-git tag --list
-
-# 仓库有 .gitattributes 强制 LF；在 Windows 上关闭 autocrlf 可避免无意义的行尾差异。
-git config core.autocrlf false
-
 Copy-Item .env.example .env
+# 编辑 .env，至少确认：
+# NODE_ENV=development
+# APP_URL=http://localhost:3000
+# AUTH_URL=http://localhost:3000
+# DATABASE_URL=postgresql://wishship:wishship_dev_password@localhost:5432/wishship?schema=public
 ```
 
-编辑 `.env`（例如 `notepad .env`），至少确认：
+- 生成 32 字符以上随机 `AUTH_SECRET`：`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`，粘贴到 `.env`。生产/容器 `NODE_ENV=production` 时模板占位符 `replace-with-...` 会被拒绝。
+- 本地默认 `EMAIL_PROVIDER=file`，`EMAIL_CAPTURE_DIR=.tmp/mail`；登录和邀请邮件以 JSON 写到忽略目录。`.env` 已被忽略，不提交。
+- `AUTH_SECRET`、`AUTH_URL` 是 M1 新增必填/规范配置；`.env.example` 与 README/env.ts 已同步。`EMAIL_PROVIDER=resend` 需真实 `EMAIL_PROVIDER_API_KEY` 与已核验 `EMAIL_FROM`，只放部署环境；不要设 `ALLOW_LOCAL_EMAIL_CAPTURE=true`（只有 Playwright 本地测试配置显式使用）。
+- 行尾用 LF（仓库 `.gitattributes` 强制）；Windows 建议 `git config core.autocrlf false`。
 
-```dotenv
-NODE_ENV=development
-APP_URL=http://localhost:3000
-DATABASE_URL=postgresql://wishship:wishship_dev_password@localhost:5432/wishship?schema=public
-```
-
-生成并填入 **32 字符以上**的随机 `AUTH_SECRET`：
-
-```powershell
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
-```
-
-把输出粘贴到 `.env` 的 `AUTH_SECRET=` 后面。`.env` 已被 `.gitignore` 忽略。M0 不读取该值，M1 接入认证时必须真正使用；绝不能提交真实密钥。
-
-### 4.3 创建本地 PostgreSQL 角色和数据库
-
-用安装时设置的 `postgres` 密码打开 psql：
+### 4.3 原生 PostgreSQL 角色/数据库（新机器）
 
 ```powershell
 psql -U postgres -h localhost
-```
-
-在 `psql` 中执行（仅用于本机开发；新机器上角色/库不存在时）：
-
-```sql
 CREATE ROLE wishship LOGIN PASSWORD 'wishship_dev_password' CREATEDB;
 CREATE DATABASE wishship OWNER wishship;
 \q
+$env:PGPASSWORD='wishship_dev_password'; psql -U wishship -h localhost -d wishship -c "SELECT 1;"
 ```
 
-验证应用角色能连接：
+若角色/库已存在，不重复创建；确认 owner/密码可连接。不要把连接串指向生产/共享库。`wishship` 是本地开发角色、非超级用户。
 
-```powershell
-psql -U wishship -h localhost -d wishship -c "SELECT 1;"
-```
-
-如果数据库或角色已存在，不要重复创建，改为确认其所有者并设置已知的开发密码（例如 `ALTER ROLE wishship WITH LOGIN PASSWORD '...'`）。如果密码含 `@`、`:`、`#`、`/` 等字符，要在 `DATABASE_URL` 中做 URL 编码，或先用只含字母数字下划线的本地开发密码。出现 `ECONNREFUSED` 先检查 PostgreSQL 服务和端口；出现 `password authentication failed` 检查角色密码和 `pg_hba.conf` 的认证方式。
-
-### 4.4 安装、迁移、启动
+### 4.4 安装、迁移、seed、启动
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -233,113 +145,101 @@ pnpm db:seed
 pnpm dev
 ```
 
-- `postinstall` 会执行 `prisma generate`，生成 `lib/generated/prisma`（被忽略，不要提交）。若缺失，运行 `pnpm db:generate`。
-- `pnpm-workspace.yaml` 的 `allowBuilds` 允许 Prisma/esbuild 等必要安装脚本运行；不要随意删掉。
-- 打开 <http://localhost:3000>，`GET /health` 应返回 `{"status":"ok","checks":{"database":"ok"}}`。
-- PowerShell 可验证：
+- `postinstall` 执行 `prisma generate`，生成被忽略的 `lib/generated/prisma`；缺失时 `pnpm db:generate`。
+- 新迁移顺序必须保持 M0 在前：`20261221000000_m0_baseline` → `20261221060000_m1_identity_workspace_access`。不要使用 Prisma 生成的 UTC 前缀把 M1 排到 M0 之前（fresh DB 会因 pgcrypto 未建失败）。M1 已修正；以后新迁移确认排序在后。
+- 打开 <http://localhost:3000>，`GET /health` 应 `{"status":"ok","checks":{"database":"ok"}}`。
+- `/sign-in` 输入邮箱 → `/sign-in/check-email`；查 `.tmp/mail` 中最新 JSON 的 `text` 里一次性链接并在浏览器打开（同一浏览器 origin，默认 `localhost:3000`）。登录后 `/workspaces` 创建工作区/邀请；本地邀请链接 `/invitations/<token>` 需登录匹配邮箱后点击接受。控制台不会打印链接/Token；不要把 `.tmp/mail` 内容贴到公开 issue。
 
-  ```powershell
-  Invoke-WebRequest http://localhost:3000/health | Select-Object StatusCode, Content
-  ```
-
-- 页面是 M0 占位公共壳，只用来验证设计/布局/健康检查；此时没有提交入口是正确状态。
-
-### 4.5 测试与浏览器
+### 4.5 测试与构建
 
 ```powershell
 pnpm verify
-pnpm exec playwright install chromium
+pnpm exec playwright install chromium   # 首次；不要用 Linux 的 --with-deps
 pnpm build
-pnpm test:e2e
+$env:E2E_PORT = '3100'; pnpm test:e2e    # 仅在 3000 被占用时；默认用 3000
 ```
 
-- 不要在 Windows 上照搬 `playwright install --with-deps`（`--with-deps` 面向 Linux）。
-- `pnpm test:e2e` 的配置会启动 `next start` 并等待 `/health`；必须先有生产构建（`pnpm build`）并让本机 PostgreSQL 运行。
-- `pnpm test:integration`、`pnpm db:seed` 使用真实 PostgreSQL，不会用 SQLite/内存数据库替代。不要把 `DATABASE_URL` 指到生产或共享库。
-- 若报告 `Node.js`/Prisma preinstall 失败，先看是否误用 Node 23；若是 Playwright 可执行文件缺失，重新执行上面的 Chromium 安装。
-- 端口 3000 被占用时先排查；不要为了运行测试改成不存在的服务地址。
+- `pnpm verify` = format:check → lint → typecheck → 单元 → 真实 PostgreSQL 集成；必须真实 PG，不用 SQLite/内存。
+- E2E 的 `playwright.config.ts` 会设置测试 `APP_URL/AUTH_URL=http://localhost:<E2E_PORT>`、生产模式本地 Next、`EMAIL_PROVIDER=file`、`EMAIL_CAPTURE_DIR` 与显式 `ALLOW_LOCAL_EMAIL_CAPTURE=true`，并用同一 `.tmp/mail` 捕获一次性链接。`webServer` 健康探测仍为 `127.0.0.1`；Next.js 16 会把 loopback 请求 URL 规范为 `localhost`，所以浏览器测试 origin 用 `localhost`，不要让邀请链接与登录链接混用 `127.0.0.1`/`localhost`（Cookie 不同源）。
+- 若 3000 被其他服务占用，先排查；**不要停无关进程**，可用 `E2E_PORT=3100`（当前机器 3000 是无关 Gitea）。不要改成不存在的服务地址；Playwright 自己启动真实 Next 服务并等 `/health`。
+- M1 的 Auth.js 配置懒初始化，`next build` 不需要数据库/secret；构建后 `.next` 被忽略。若 Prisma 重新生成后出现 Next 无法清理 `.next/node_modules/@prisma/...` 的 Windows EPERM，可先关闭 Next 进程后删被忽略 `.next` 重新 build（不要删源码）。
+- 新机器若 `pnpm install` 同样遇原生 pnpm 12 栈溢出，可临时用可用 pnpm JS 入口做依赖安装，再用精确 pnpm 12.4.1 执行脚本；这是本机环境 workaround，不要让 lockfile 漂移或绕过冻结检查，CI 仍应实际通过。
+- 本机 M1 交接时默认 PATH Node 是 21.5.0 且无全局 pnpm；我们用进程级 PATH 指向已有 Node 22.23.4 和 `.tmp` 工具。新机器应安装合规 Node 24/22.12+ 与 pnpm 12.4.1；不要照搬 `.tmp` 工具路径。
+- 集成/E2E 会创建带随机后缀的测试身份/工作区并在结束后清理；不要指向共享/生产库。失败中断可能留 `@example.test` 记录的测试数据，可在本地核对 owner/邮箱后缀后事务清理；不删除非测试数据。
 
-## 5. 当前代码地图与注意事项
+## 5. M1 代码地图与边界（当前）
 
 ```text
-app/                       Next.js 页面与 /health；还没有业务路由
-components/layout|ui/     公共壳与 Button/Badge 等 UI 原语
-lib/config/env.ts         Zod 环境校验（当前 NODE_ENV/APP_URL/DATABASE_URL/可选 AUTH_SECRET）
-lib/db/prisma.ts          getPrismaClient()/disconnectPrisma()，PrismaPg adapter 与 schema 参数
-lib/http/                 AppError、统一错误包络、请求 ID、withApiHandler
-lib/observability/        JSON 日志与脱敏
-prisma/                   空业务 schema、m0 基线迁移、seed
-tests/                    unit / integration / e2e / support
-docs/                     原始交付文档、已接受计划、ADR、实施状态
-prototype/                只作视觉参考，不复制脚本/数据
+app/
+  api/auth/[...nextauth]/route.ts        Auth.js handlers
+  api/v1/workspaces/...                  M1 REST（列表/创建、overview、members、invitations、revoke、transfer）
+  api/v1/workspace-invitations/[token]/accept/route.ts
+  sign-in/、sign-in/check-email/          魔法链接入口与提示
+  workspaces/、workspaces/[slug]/、...[slug]/members/
+  invitations/[token]/                   登录后接受邀请
+  discover|validated|build-opportunities|shipped|submit/   M1 诚实空态（无 M2 表单/数据）
+components/auth|layout|ui|workspace/      表单/壳/成员管理；客户端只负责交互，不授权
+lib/auth/config.ts                        Auth.js 懒初始化（adapter/邮件/会话/事件）
+lib/auth/redirect.ts                      safeRelativeCallbackUrl
+lib/providers/email/                      EmailProvider、LocalCapture、Resend、工厂
+lib/http/                                 route 包装、csrf、body、validation、client/errors/request-id
+lib/config/env.ts                         Zod env（AUTH_SECRET 必填、AUTH_URL、EMAIL_*）
+modules/auth/                             Actor、ensureAppUserForAuthUser、token/hash/normalizeEmail
+modules/access/policy.ts                  Owner/Admin/Member 纯策略
+modules/audit/audit.ts                    writeAudit(tx)
+modules/workspace/application/            access 行锁/授权、workspace-service、invitation-service
+modules/workspace/{dto,errors,validation}.ts
+prisma/schema.prisma + migrations/        M0/M1 迁移；M2 起按模块加表
+tests/unit|integration|e2e|support/        M0+M1 实际测试与夹具
+docs/adr/0003...                          M1 技术裁决与风险
 ```
 
-- 当前没有 `modules/` 业务目录；M1 起才按计划逐步创建 `modules/auth`、`workspace`、`access` 等。不要提前铺满所有模块目录。
-- 外部 API 约定在 `/api/v1`；健康检查当前是 `/health`。引入业务 Route Handler 时使用 `withApiHandler` 的统一错误/请求 ID 约定；M1 需要支持带动态 path 参数的 Route Handler 时，先补测试再扩展封装。
-- 业务读页面应走服务端授权查询；外部写入口由模块应用服务处理；不要让页面或 Route Handler 直接 import Prisma 做无授权查询。
-- 新环境变量必须同步 `lib/config/env.ts`、`.env.example`、Docker/CI 与 README，且不得记录密钥。不要因为 M0 可选就先接受无意义占位生产密钥。
-- 当前 `prisma/schema.prisma` **故意没有模型**；M1 才添加归属它的表和迁移。`db/schema.sql` 是参考，不是运行时脚本。以后用 Prisma migration；遇到 CHECK、部分/表达式索引，用版本化手写 SQL migration 保留，不用 `db push` 替代生产迁移。
-- `docs/IMPLEMENTATION_PLAN.md` 的 C-01–C-14 已列出已知冲突与建议裁决，尤其是：
-  - C-02：AT-008 不能跳 `triage`；
-  - C-03：`build_ready` 依赖完整 Brief 和证据策略，不能把 M3 做成没有 Brief 就放行；
-  - C-04：平台角色/工作区角色/最后 Owner；
-  - C-06：项目在接受申请后才创建；
-  - C-08：Brief 发布/确认/版本不可变、再次公开要重新同意；
-  - C-09：授权测试者模型缺失；
-  - C-10：Delivery 字段和状态映射；
-  - C-12：`api/openapi.yaml` 是草案，缺很多 P0 端点，不能当成完整规格。
-- `docs/ACCEPTANCE_TESTS.md` 是原始交付文档，仍保留冲突；该修订要在 M3 前显式完成并留记录，不能静默更改测试使其通过。
-- `.env.example` 是当前应用模板；`ops/.env.example` 是原始交付包里的旧模板，不是运行时入口。
-- M0 基线迁移只创建 `pgcrypto`；不要手工导入整个 `db/schema.sql` 来“省事”，那会绕过里程碑、缺少 Auth.js/授权测试者/项目历史/幂等模型等决定。
+关键约束：
 
-## 6. 下一步：仅 M1
+- 页面读走服务端授权查询（`getActor` + application/queries），外部写走 `/api/v1`（`withApiHandler` + Zod + 事务服务）；不要新建 Server Actions 业务写接口形成第二套规则。Auth.js 自身 `/api/auth` 路由由库处理。
+- 业务授权不接受前端传的 `userId/workspaceId/role`；Membership 查询必须带 `workspace membership` 约束；非成员/不存在同一 404。Member 只读，Admin 只管理 Member，Owner 才能改角色/转移；最后 Owner 不可降级/移除，转移显式原子。
+- 邀请数据库只能存哈希，原始 Token 只出现在邮件链接；日志/审计/响应不返回 Token（API create 返回邀请 DTO 无 token，邮件捕获文件除外且忽略）。邮件发送是邀请事务提交后的同步 Provider 调用；失败返回 502 并留 pending，管理员可撤销重试；M1 无重试队列（P1）。
+- `audit_logs` 是 DTO 之外的私有表，不提供公共 API；后续关键状态变化继续同事务审计。
+- 当前没有 `wishes` 等业务表；不要提前创建 M2–M6。参考 `db/schema.sql` 不是运行时迁移，`api/openapi.yaml` 的 M1 端点已更新但仍非自动完整契约测试。
 
-M1 的目标是认证、工作区和权限，不包含 Wish 业务。详细步骤见 `docs/IMPLEMENTATION_PLAN.md` §5.3 与 `docs/AGENT_TASKS.md` M1。开工顺序建议：
+## 6. 下一步：仅 M2（未获确认前不要开始）
 
-1. 核对 PRD/ADR 已接受的认证与角色口径；确认本机数据库/Node 24/pnpm 和现有测试恢复绿灯。
-2. 接入成熟认证库（Auth.js 方向）与邮箱魔法链接；身份表映射 `app_users`，会话只在服务端解析成 actor；M1 前先列文件/迁移变更计划。
-3. 建 workspace/membership/invitation 表与必要审计；创建者自动成为且仅成为正确 Owner；最后 Owner 保护；邀请 Token 只存哈希、单次、过期、邮箱匹配。
-4. 实现服务端 Actor Context 和租户查询范围：私有资源不可见时用不可区分的失败，不泄漏存在性。权限失败测试先于/伴随功能实现。
-5. 公共壳/登录/工作区 Overview 和 Members 页面；不要提前做 Wish 表单、搜索或提交入口（那是 M2）。
-6. 完成 M1 的单元/集成/E2E 与安全复核，更新 `docs/IMPLEMENTATION_STATUS.md`；未经用户确认不要继续 M2。
+M2 目标（详见 `docs/AGENT_TASKS.md` M2、`docs/IMPLEMENTATION_PLAN.md` §5/C-01/C-07/C-12/C-13）：公开需求市场与需求录入，不包含 Evidence 验证流程/Brief/Build/Delivery 等 M3–M6。
 
-必须测试的角色/风险：匿名无法访问工作区私有资源；Dana（工作区 A Member）不能读取/修改工作区 B；Member 不能管理 Owner；Owner 不能移除/降级最后一名 Owner；邀请接受邮箱不匹配、Token 过期/重复使用失败；服务端不信任前端角色/workspace ID；日志不输出邮箱、Token、邀请链接或私有需求全文。
+- 开工前确认/落实：C-01 当前解决办法必填（可明确“目前没有解决办法”）；C-07 公开切换/同意时间戳和再次公开重新确认；C-12 M2 契约先补全（列表/详情/创建/编辑、排序、分页、错误响应等），并设计所需幂等记录（不要提前建全部未来表）；C-13 类别种子/标签、排序白名单、中文搜索召回实测（PG FTS/ILIKE/pg_trgm，同 PG 内解决）。
+- 按 M2 最小步骤先列文件/迁移/测试计划：`wishes`、`wish_status_history`、必要分类/标签/幂等支持；公开列表/详情 DTO 白名单，私有 owner/workspace 查询注入，公开同意审计；创建/编辑页面、Discover/详情/公共壳更新；M2 测试必须含 AT-002/003（真实 Wish）/AT-004/005/006/023/024 等。
+- 不把 M1 工作区成员页面变成 Wish 表单；不提前做 Evidence/评估/ Brief/建造/支付/AI。M2 关口实际通过后才向用户申请 M3。
 
 ## 7. Git 与版本同步
 
-- 只推到 `main` 的正常快进历史；不要 force push。远端原有 Apache-2.0 LICENSE 已保留。
-- 从这台 Windows 机器继续前运行 `git pull --ff-only`；完成 M1 后提交清晰的消息（例如 `feat(m1): add authenticated workspace access control`），推送到 `origin main`。
-- 每个里程碑只提交与它相关的工作；不要把 `.env`、本地数据库目录、`.tmp`、生成物、浏览器缓存或测试报告加进去。提交前运行：
-
-  ```powershell
-  git status --short
-  git diff --cached --name-only
-  pnpm verify
-  ```
-
-- `m0-foundation` 是交接检查点标签；后续不要移动/重打它。
-- 推送后查看本次提交的 GitHub Actions 真实结果。当前 workflow 使用 PostgreSQL 17 service、Node 24、pnpm 缓存，并有 Compose 配置校验。M0 提交 `8515e17` 已成功，但新的 M1 提交仍需单独通过。CI 在本机无法替代远端运行记录。
+- 只推 `main` 的正常快进历史，不 force push。保留 Apache-2.0 LICENSE。
+- 每个里程碑只提交相关内容；`git status --short`、`git diff --cached --name-only` 检查 `.env`/`.tmp`/DB/生成物/报告未加入。里程碑提交如 `feat(m1): add authenticated workspace access control`（以实际提交为准），推送后查看**本次提交**的 GitHub Actions 真实运行结果；不能沿用旧运行结论。Actions 需 `AUTH_SECRET` CI-only 值（workflow 已有，非真实密钥）；本地 CI 前确认 `docker compose config` 环境。
+- `AGENTS.md` 末尾 Next.js 自动块（nextjs-agent-rules / upgrade reminders）由 Next 工具在读/生成时维护；不要无故删，随工作提交保持树干净，不要为清理 diff 回退真实指令变更。
+- 未提交/推送前不能写“M1 CI 已通过”。`docs/IMPLEMENTATION_STATUS.md` 的 Not completed/Next actions 要以最终 Git 操作后事实更新。
 
 ## 8. 快速排障
 
-| 现象                                             | 处理                                                                                                   |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `pnpm install` 报 Prisma engines/preinstall 失败 | 确认 Node 24（或 22.12+），不是 Node 23；重新安装依赖                                                  |
-| `psql` 找不到                                    | 把 PostgreSQL 17 的 `bin` 加入当前 PowerShell `Path`                                                   |
-| `ECONNREFUSED`                                   | 启动对应 PostgreSQL 服务，确认端口 5432，检查 `.env` 的 host/port                                      |
-| `password authentication failed`                 | 重设本地 `wishship` 密码；密码特殊字符先 URL 编码；检查服务监听                                        |
-| Prisma `schema` 连接错误                         | 保持 `?schema=public`；代码中的适配器会从连接串解析并移除该参数                                        |
-| Playwright 缺浏览器                              | `pnpm exec playwright install chromium`，不要用 Linux 的 `--with-deps`                                 |
-| `next start` / E2E 启动失败                      | 先 `pnpm build`；确认 `.env`、数据库和 3000 端口；本仓库的 `NEXT_OUTPUT=standalone` 只在容器构建时设置 |
-| 卡片/尾页显示旧状态                              | M0 公共壳是占位内容，M1 后会重构；不要复制 `prototype/index.html` 充当生产代码                         |
-| 用户说“继续”但没明确到 M1                        | 先复述当前 M0 状态并请求确认；按工作纪律不要越过里程碑                                                 |
+| 现象                                                     | 处理                                                                                                                                                       |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install` 报 Node/Prisma preinstall 失败            | 确认 Node 24/22.12+（非 23）；重新装依赖                                                                                                                   |
+| `pnpm install` 原生二进制栈溢出（当前 Windows 受限环境） | 用可用 JS pnpm 入口冻结安装/确认 lockfile 未漂移；项目脚本仍用精确 pnpm 12.4.1；新机器优先正规安装                                                         |
+| `psql` 找不到                                            | 加 PostgreSQL 17 bin 到当前 PATH；M1 本机 `.tmp` 原生集群仅当前机器临时物，新机器装原生服务/库                                                             |
+| DB 连接/密码错误                                         | 查 PG 服务/端口/`.env` URL/pg_hba；用本地 `wishship` 角色；不要用生产 URL                                                                                  |
+| Prisma `schema` 错误                                     | DATABASE_URL 保持 `?schema=public`；adapter 解析                                                                                                           |
+| Playwright 缺 Chromium                                   | `pnpm exec playwright install chromium`（Windows 不用 `--with-deps`）；浏览器产物忽略                                                                      |
+| E2E 3000 占用                                            | 查占用（当前是 Gitea，勿停）；`$env:E2E_PORT='3100'; pnpm test:e2e`；确保 origin 是 `localhost:<port>` 且邀请/登录链接同源                                 |
+| 魔法链接跳错 host/登录后丢失会话                         | `AUTH_URL`/`APP_URL` 与浏览器访问 origin 必须一致；Next 16 会把 loopback 请求规范为 localhost，别把 `127.0.0.1` 与 `localhost` 混用。Playwright 配置已处理 |
+| 登录邮件看不到                                           | 本地 `EMAIL_PROVIDER=file` 查 `.tmp/mail` JSON（忽略）；没有 SMTP；确认 `AUTH_SECRET`≥32 且非占位符；控制台不打印 Token 是预期                             |
+| 邀请 502                                                 | 邀请已记录 pending 但邮件 Provider 失败；看结构化日志的非敏感字段，管理员撤销后重试；真实 Resend key/from 未验证                                           |
+| `AUTH_SECRET` 配置错误                                   | `lib/config/env.ts` 只报字段名；生产占位符拒绝；不要输出/提交秘密                                                                                          |
+| Next build 清 `.next` EPERM（Prisma）                    | 确认无 Next 进程后删除被忽略目录 `.next` 再构建；不要删 node_modules/schema                                                                                |
+| PostgreSQL 17 原生集群在 `.tmp` 是当前机器专用           | 进程/端口不在时按 §4 启动原生服务或重建本地集群；不要把 `.tmp` 当跨机器持久事实                                                                            |
 
-## 9. 交付前复核清单
+## 9. 交付前复核清单（M1 已完成状态）
 
-- [ ] `git status` 干净，只有预期文件；`.env`/数据库/生成物未进版本库。
-- [ ] Node 24 + pnpm 12.4.1 + 本机 PostgreSQL 17 可用；`.env` 只在本机。
-- [ ] `pnpm verify`、`pnpm build`、`pnpm test:e2e` 在本机通过（或如实记录失败/环境限制）。
-- [ ] 产品边界、状态机、隐私/权限红线没有因“赶进度”放宽。
-- [ ] 没有提前实现 P1/P2、支付、AI 自动代码/部署或没有里程碑归属的功能。
-- [ ] 已更新 `docs/IMPLEMENTATION_STATUS.md`，列明完成、未完成、测试实际结果、风险、下一步。
-- [ ] 未把 Docker 运行时未验证或业务验收未执行写成“通过”；CI 只引用本次提交实际成功的结果。
+- [x] `git status` 仅包含预期源码/测试/文档/迁移；`.env`、`.tmp`、PG 数据、生成 Prisma、`.next`、报告未跟踪。
+- [x] Windows 本机验证：Node 22.23.4（合规 engines）/进程级 pnpm 12.4.1 跑脚本/原生 PostgreSQL 17.12；偏差与 workaround 已在状态记录。
+- [x] M1 实际通过 `pnpm verify`（含 formatter/lint/typecheck/unit/integration）、生产 build（含无 env 的构建验证）、Chromium E2E 7 测试、空库 M0→M1 迁移/seed×2、Compose config 校验；未验证的 Docker 运行时/Resend 真实投递没有写成通过。
+- [x] 服务端授权、私有 DTO/错误不可区分、最后 Owner/并发转移、邀请哈希/过期/重用/邮箱匹配、审计和日志脱敏有成功+拒绝断言；未提前做 M2–M6。
+- [x] `docs/IMPLEMENTATION_STATUS.md` 已更新为 M1 实际结果、未完成/风险、下一步；`docs/IMPLEMENTATION_PLAN.md`/README/ADR-0003/HANDOFF/OpenAPI/env/CI/Compose 同步。
+- [ ] 如尚未执行：按项目流程提交并推送 M1，查看**本次提交** GitHub Actions 真实结果；未做前不要在远端结果处写绿。

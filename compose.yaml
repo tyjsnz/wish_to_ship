@@ -40,8 +40,19 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-wishship}:${POSTGRES_PASSWORD:-wishship_dev_password}@postgres:5432/${POSTGRES_DB:-wishship}?schema=public
       APP_URL: ${APP_URL:-http://localhost:3000}
+      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET to at least 32 random characters}
+      # Local Compose captures mail in a named volume. Real deployments must
+      # configure EMAIL_PROVIDER=resend with a verified from address/API key.
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-file}
+      EMAIL_CAPTURE_DIR: /app/.tmp/mail
+      ALLOW_LOCAL_EMAIL_CAPTURE: ${ALLOW_LOCAL_EMAIL_CAPTURE:-true}
+      EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-Wish to Ship <no-reply@example.invalid>}
     ports:
       - "3000:3000"
+    volumes:
+      - mail_capture:/app/.tmp/mail
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -59,3 +70,4 @@ services:
 
 volumes:
   postgres_data:
+  mail_capture:

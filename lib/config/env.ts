@@ -22,14 +22,40 @@ const postgresUrl = z
     }
   }, "必须是 PostgreSQL 连接 URL");
 
-const serverEnvSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "test", "production"])
-    .default("development"),
-  APP_URL: httpUrl,
-  DATABASE_URL: postgresUrl,
-  AUTH_SECRET: z.string().min(32).optional(),
-});
+const optionalNonEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    schema.optional(),
+  );
+
+const serverEnvSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "test", "production"])
+      .default("development"),
+    APP_URL: httpUrl,
+    AUTH_URL: optionalNonEmpty(httpUrl),
+    DATABASE_URL: postgresUrl,
+    AUTH_SECRET: z.string().min(32, "AUTH_SECRET 至少需要 32 个字符"),
+    EMAIL_PROVIDER: optionalNonEmpty(z.enum(["file", "resend"])),
+    EMAIL_PROVIDER_API_KEY: optionalNonEmpty(z.string().min(1)),
+    EMAIL_FROM: optionalNonEmpty(z.string().min(3)),
+    EMAIL_CAPTURE_DIR: optionalNonEmpty(z.string().min(1)),
+    ALLOW_LOCAL_EMAIL_CAPTURE: optionalNonEmpty(z.enum(["true", "false"])),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.NODE_ENV === "production" &&
+      value.AUTH_SECRET.startsWith("replace-with-")
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["AUTH_SECRET"],
+        message: "生产环境不能使用模板中的占位 AUTH_SECRET",
+      });
+    }
+  });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 

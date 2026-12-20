@@ -1,21 +1,54 @@
 import { NextResponse } from "next/server";
 
 import { AppError, serializeError } from "@/lib/http/errors";
+import { assertSameOriginForUnsafeRequest } from "@/lib/http/csrf";
 import { REQUEST_ID_HEADER, resolveRequestId } from "@/lib/http/request-id";
 import { logger } from "@/lib/observability/logger";
 
-type ApiHandler = (
+type RouteParams = Record<string, string>;
+
+type ApiHandler<P extends RouteParams = RouteParams> = (
   request: Request,
-  context: { requestId: string },
+  context: { requestId: string; params: P },
 ) => Promise<Response> | Response;
 
-export function withApiHandler(handler: ApiHandler) {
-  return async (request: Request): Promise<Response> => {
+type RouteContext<P extends RouteParams> = {
+  params?: P | Promise<P>;
+};
+
+const SENSITIVE_PATH_SEGMENTS = [
+  /(\/workspace-invitations\/)[^/]+(\/accept(?:\/?$|\?))/, // API token paths
+];
+
+export function safeLogPath(pathname: string): string {
+  return SENSITIVE_PATH_SEGMENTS.reduce(
+    (current, pattern) => current.replace(pattern, "$1[REDACTED]$2"),
+    pathname,
+  );
+}
+
+export function withApiHandler<P extends RouteParams = RouteParams>(
+  handler: ApiHandler<P>,
+) {
+  return async (
+    request: Request,
+    routeContext?: RouteContext<P>,
+  ): Promise<Response> => {
     const requestId = resolveRequestId(request.headers.get(REQUEST_ID_HEADER));
 
     try {
-      const response = await handler(request, { requestId });
+      // State-changing JSON endpoints are cookie-authenticated. Require a
+      // same-origin browser context and JSON media type; Auth.js handles CSRF
+      // for its own sign-in/sign-out endpoints.
+      assertSameOriginForUnsafeRequest(request);
+      const params = routeContext?.params
+        ? await routeContext.params
+        : ({} as P);
+      const response = await handler(request, { requestId, params });
       response.headers.set(REQUEST_ID_HEADER, requestId);
+      if (!response.headers.has("cache-control")) {
+        response.headers.set("cache-control", "no-store");
+      }
       return response;
     } catch (error) {
       const result = serializeError(error, requestId);
@@ -24,7 +57,7 @@ export function withApiHandler(handler: ApiHandler) {
 
       logger.error("api_request_failed", {
         requestId,
-        path: new URL(request.url).pathname,
+        path: safeLogPath(new URL(request.url).pathname),
         status: result.status,
         errorName,
         errorCode,

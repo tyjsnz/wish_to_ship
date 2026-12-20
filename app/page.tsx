@@ -13,6 +13,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/ui/cn";
+import { getActor } from "@/modules/auth/actor";
 
 const steps = [
   {
@@ -44,16 +45,18 @@ const steps = [
 ] as const;
 
 const foundations = [
-  "可复现的工程与质量检查",
-  "真实的 PostgreSQL 连接与迁移能力",
-  "统一的错误格式与请求追踪",
-  "面向公共页面的设计系统骨架",
+  "Auth.js 邮箱魔法链接登录",
+  "工作区、成员与邀请的真实持久化",
+  "服务端 Owner / Admin / Member 权限",
+  "跨工作区隔离与最后 Owner 保护",
 ] as const;
 
-export default function HomePage() {
+export default async function HomePage() {
+  const actor = await getActor();
+
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader />
+      <SiteHeader actor={actor} />
 
       <main
         id="main-content"
@@ -184,7 +187,7 @@ export default function HomePage() {
         >
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
             <div>
-              <Badge variant="green">产品建设中</Badge>
+              <Badge variant="green">M1 · 身份与工作区</Badge>
               <h2
                 id="current-stage-title"
                 className="mt-5 max-w-[620px] text-3xl leading-tight font-bold tracking-[-0.03em] sm:text-4xl"
@@ -194,8 +197,8 @@ export default function HomePage() {
                 再逐步打开业务闭环。
               </h2>
               <p className="mt-5 max-w-[610px] text-[15px] leading-7 text-muted">
-                当前处于 M0
-                工程基础阶段。在认证、权限和真实数据持久化完成之前，这里不会提供没有后端支撑的提交入口。
+                当前处于 M1
+                身份、工作区与权限阶段。可以使用邮箱魔法链接登录、创建私有工作区并邀请成员；需求提交、市场与验证流程仍按里程碑边界等待后续实现。
               </p>
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -220,19 +223,19 @@ export default function HomePage() {
                 <p className="text-xs font-semibold tracking-[0.15em] text-lime">
                   当前阶段
                 </p>
-                <span className="font-mono text-sm text-white/60">M0</span>
+                <span className="font-mono text-sm text-white/60">M1</span>
               </div>
               <h3 className="mt-5 text-2xl leading-9 font-semibold">
-                工程基础
+                身份与工作区
               </h3>
               <ul className="mt-6 space-y-4 border-t border-white/15 pt-6 text-sm leading-6 text-white/78">
-                <li>工程规范、设计令牌与可访问页面壳</li>
-                <li>数据库连接、迁移和可重复的 seed 流程</li>
-                <li>统一错误格式、请求 ID 与脱敏日志基础</li>
-                <li>单元、集成和端到端测试的最小闭环</li>
+                <li>成熟认证库负责登录会话、Cookie 与 CSRF</li>
+                <li>Owner、Admin、Member 服务端权限与最后 Owner 保护</li>
+                <li>显式邀请、Token 哈希、单次使用与邮箱匹配</li>
+                <li>工作区读取按成员关系隔离，并写入事务内审计</li>
               </ul>
               <p className="mt-8 border-t border-white/15 pt-5 text-xs leading-6 text-white/55">
-                真实认证、工作区和需求市场将在后续里程碑完成并单独验收。
+                需求与公开市场将在 M2 开放，本阶段没有虚构需求或市场统计。
               </p>
             </aside>
           </div>
