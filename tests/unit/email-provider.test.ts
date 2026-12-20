@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -50,6 +50,7 @@ describe("email provider boundary", () => {
   });
 
   it("captures a complete message atomically without printing it", async () => {
+    await mkdir(path.join(process.cwd(), ".tmp"), { recursive: true });
     const directory = await mkdtemp(
       path.join(process.cwd(), ".tmp", "mail-unit-"),
     );
