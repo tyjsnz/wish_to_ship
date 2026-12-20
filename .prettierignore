@@ -1,0 +1,14 @@
+node_modules
+.next
+.tmp
+lib/generated
+pnpm-lock.yaml
+docs
+deliverables
+prototype
+db/schema.sql
+api/openapi.yaml
+coverage
+playwright-report
+test-results
+blob-report

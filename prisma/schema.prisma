@@ -1,0 +1,12 @@
+// M0 establishes Prisma and migration tooling only.
+// Business entities and their constraints are added by the milestone that owns them.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../lib/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}

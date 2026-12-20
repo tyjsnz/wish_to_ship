@@ -1,0 +1,738 @@
+openapi: 3.1.0
+info:
+  title: Wish-to-Ship API
+  version: 1.0.0
+  description: |-
+    API contract draft for the Wish-to-Ship MVP. All state transitions and access checks
+    are enforced server-side. Public endpoints must never expose private workspace data or PII.
+servers:
+  - url: https://api.example.com/api/v1
+    description: Replace with deployment URL
+security:
+  - sessionAuth: []
+tags:
+  - name: Public Wishes
+  - name: Wishes
+  - name: Evidence
+  - name: Validation
+  - name: Briefs
+  - name: Builder
+  - name: Deliveries
+  - name: Workspaces
+paths:
+  /public/wishes:
+    get:
+      tags: [Public Wishes]
+      operationId: listPublicWishes
+      security: []
+      summary: List public wishes
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: status
+          schema: { type: string, enum: [submitted, validating, validated, build_ready, building, shipped, adopted] }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Public wish page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PublicWish' }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /public/wishes/{slug}:
+    get:
+      tags: [Public Wishes]
+      operationId: getPublicWish
+      security: []
+      summary: Get a public wish by slug
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: Public wish detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicWishDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /wishes:
+    post:
+      tags: [Wishes]
+      operationId: createWish
+      summary: Create a wish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    get:
+      tags: [Wishes]
+      operationId: listMyWishes
+      summary: List wishes visible to the current user
+      parameters:
+        - in: query
+          name: workspaceSlug
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        '200':
+          description: Current user's wishes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WishPrivateDetail' }
+                  page: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /wishes/{wishId}:
+    get:
+      tags: [Wishes]
+      operationId: getWish
+      summary: Get wish detail after authorization
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Wish detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Wishes]
+      operationId: updateWish
+      summary: Update editable wish fields; status is not directly patchable
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /wishes/{wishId}/evidence:
+    post:
+      tags: [Evidence]
+      operationId: addEvidence
+      summary: Add demand evidence
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvidenceCreate' }
+      responses:
+        '201':
+          description: Evidence added
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evidence' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /wishes/{wishId}/transition:
+    post:
+      tags: [Wishes]
+      operationId: transitionWish
+      summary: Execute a validated state transition
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toStatus]
+              properties:
+                toStatus: { type: string, enum: [triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now, archived] }
+                reason: { type: string, maxLength: 2000 }
+                exceptionApproved: { type: boolean, default: false }
+      responses:
+        '200':
+          description: State changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /wishes/{wishId}/assessment:
+    post:
+      tags: [Validation]
+      operationId: createOpportunityAssessment
+      summary: Save a transparent opportunity assessment
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssessmentCreate' }
+      responses:
+        '201':
+          description: Assessment saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assessment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /wishes/{wishId}/briefs:
+    post:
+      tags: [Briefs]
+      operationId: createBrief
+      summary: Create a build-ready brief draft
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BriefCreate' }
+      responses:
+        '201':
+          description: Brief created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Brief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /builder/opportunities:
+    get:
+      tags: [Builder]
+      operationId: listBuildOpportunities
+      security: []
+      summary: List public confirmed build opportunities
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        '200':
+          description: Opportunities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Opportunity' }
+                  page: { type: integer }
+  /briefs/{briefId}/applications:
+    post:
+      tags: [Builder]
+      operationId: applyToBrief
+      summary: Apply to build a brief
+      parameters:
+        - $ref: '#/components/parameters/BriefId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposal]
+              properties:
+                proposal: { type: string, minLength: 30, maxLength: 5000 }
+                estimatedDuration: { type: string, maxLength: 120 }
+                portfolioUrls:
+                  type: array
+                  maxItems: 5
+                  items: { type: string, format: uri }
+      responses:
+        '201':
+          description: Application submitted (not yet accepted)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BuildApplication' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /briefs/{briefId}/applications/{applicationId}/decision:
+    post:
+      tags: [Builder]
+      operationId: decideBuildApplication
+      summary: Accept or reject an application before creating a build project
+      parameters:
+        - $ref: '#/components/parameters/BriefId'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicationId, decision]
+              properties:
+                applicationId: { type: string, format: uuid }
+                decision: { type: string, enum: [accept, reject] }
+                reason: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Decision recorded
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /build-projects/{projectId}/updates:
+    post:
+      tags: [Builder]
+      operationId: addBuildUpdate
+      summary: Add progress update
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                statusLabel: { type: string, maxLength: 80 }
+                body: { type: string, minLength: 5, maxLength: 5000 }
+                visibility: { type: string, enum: [private, workspace, public], default: workspace }
+      responses:
+        '201': { description: Progress update created }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /build-projects/{projectId}/deliveries:
+    post:
+      tags: [Deliveries]
+      operationId: submitDelivery
+      summary: Submit build delivery
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryCreate' }
+      responses:
+        '201':
+          description: Delivery submitted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Delivery' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/{deliveryId}/feedback:
+    post:
+      tags: [Deliveries]
+      operationId: submitAdoptionFeedback
+      summary: Submit authorized trial feedback
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [triedProduct, solvedCoreProblem, continuedUseIntent]
+              properties:
+                triedProduct: { type: boolean }
+                solvedCoreProblem: { type: boolean }
+                continuedUseIntent: { type: string, enum: [yes, maybe, no, not_applicable] }
+                feedback: { type: string, maxLength: 5000 }
+                visibility: { type: string, enum: [private, workspace, public], default: private }
+      responses:
+        '201': { description: Feedback saved }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /workspaces:
+    post:
+      tags: [Workspaces]
+      operationId: createWorkspace
+      summary: Create a private workspace and assign the current user as owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,48}$' }
+                description: { type: string, maxLength: 1000 }
+      responses:
+        '201': { description: Workspace created }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /workspaces/{workspaceSlug}/invitations:
+    post:
+      tags: [Workspaces]
+      operationId: inviteWorkspaceMember
+      summary: Invite a workspace member by email
+      parameters:
+        - in: path
+          name: workspaceSlug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, member] }
+      responses:
+        '201': { description: Invitation created and email queued }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /workspace-invitations/{token}/accept:
+    post:
+      tags: [Workspaces]
+      operationId: acceptWorkspaceInvitation
+      security: []
+      summary: Accept an invitation after authentication and token verification
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Invitation accepted; authenticated user added to workspace }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /deliveries/{deliveryId}/review:
+    post:
+      tags: [Deliveries]
+      operationId: reviewDelivery
+      summary: Accept delivery or request changes
+      parameters:
+        - in: path
+          name: deliveryId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [accept, request_changes, reject] }
+                reviewNote: { type: string, maxLength: 3000 }
+      responses:
+        '200': { description: Delivery review recorded }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /workspaces/{workspaceSlug}/overview:
+    get:
+      tags: [Workspaces]
+      operationId: getWorkspaceOverview
+      summary: Get authorized workspace overview
+      parameters:
+        - in: path
+          name: workspaceSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Workspace overview }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: session
+  parameters:
+    WishId:
+      in: path
+      name: wishId
+      required: true
+      schema: { type: string, format: uuid }
+    Slug:
+      in: path
+      name: slug
+      required: true
+      schema: { type: string }
+    BriefId:
+      in: path
+      name: briefId
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: Access denied
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: State conflict or duplicate request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+            requestId: { type: string }
+    WishCreate:
+      type: object
+      required: [title, problemStatement, targetUser, usageScenario, occurrenceFrequency, visibility]
+      properties:
+        title: { type: string, minLength: 5, maxLength: 140 }
+        problemStatement: { type: string, minLength: 20, maxLength: 10000 }
+        targetUser: { type: string, minLength: 2, maxLength: 300 }
+        usageScenario: { type: string, minLength: 5, maxLength: 2000 }
+        occurrenceFrequency: { type: string, enum: [once, daily, weekly, monthly, unknown] }
+        currentSolution: { type: string, maxLength: 2000 }
+        expectedOutcome: { type: string, maxLength: 2000 }
+        impactDescription: { type: string, maxLength: 2000 }
+        categoryKey: { type: string }
+        tags: { type: array, maxItems: 10, items: { type: string, maxLength: 32 } }
+        visibility: { type: string, enum: [public, private] }
+        workspaceSlug: { type: string }
+        confirmPublicConsent: { type: boolean }
+    WishUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 5, maxLength: 140 }
+        problemStatement: { type: string, minLength: 20, maxLength: 10000 }
+        targetUser: { type: string, maxLength: 300 }
+        usageScenario: { type: string, maxLength: 2000 }
+        currentSolution: { type: string, maxLength: 2000 }
+        expectedOutcome: { type: string, maxLength: 2000 }
+        impactDescription: { type: string, maxLength: 2000 }
+        visibility: { type: string, enum: [public, private] }
+    PublicWish:
+      type: object
+      required: [publicRef, slug, title, summary, status, category, createdAt]
+      properties:
+        publicRef: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        status: { type: string }
+        category: { type: string }
+        createdAt: { type: string, format: date-time }
+        evidenceSummary:
+          type: object
+          properties:
+            independentParticipants: { type: integer }
+            sampleOffers: { type: integer }
+            trialOptIns: { type: integer }
+            interviews: { type: integer }
+    PublicWishDetail:
+      allOf:
+        - $ref: '#/components/schemas/PublicWish'
+        - type: object
+          properties:
+            problemStatement: { type: string }
+            targetUser: { type: string }
+            usageScenario: { type: string }
+            currentSolution: { type: string }
+            expectedOutcome: { type: string }
+            publicBrief: { $ref: '#/components/schemas/Brief' }
+    WishPrivateDetail:
+      allOf:
+        - $ref: '#/components/schemas/PublicWishDetail'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            visibility: { type: string, enum: [public, private] }
+            ownerUserId: { type: string, format: uuid }
+            workspaceSlug: { type: [string, 'null'] }
+    EvidenceCreate:
+      type: object
+      required: [evidenceType, summary, consentScope]
+      properties:
+        evidenceType:
+          type: string
+          enum: [problem_frequency, sample_offer, interview_opt_in, trial_opt_in, workflow_data, payment_intent, alternative_dissatisfaction, other]
+        summary: { type: string, minLength: 3, maxLength: 4000 }
+        payload: { type: object, additionalProperties: true }
+        consentScope: { type: string, enum: [private, workspace, public] }
+    Evidence:
+      allOf:
+        - $ref: '#/components/schemas/EvidenceCreate'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            verificationStatus: { type: string, enum: [unverified, verified, rejected] }
+            createdAt: { type: string, format: date-time }
+    AssessmentDimension:
+      type: object
+      required: [rating, rationale]
+      properties:
+        rating: { type: string, enum: [low, medium, high, unknown] }
+        rationale: { type: string, maxLength: 2000 }
+        evidenceRefs: { type: array, items: { type: string, format: uuid } }
+    AssessmentCreate:
+      type: object
+      required: [problemStrength, evidenceQuality, solutionGap, mvpFeasibility, sustainability, recommendation, overallRationale]
+      properties:
+        problemStrength: { $ref: '#/components/schemas/AssessmentDimension' }
+        evidenceQuality: { $ref: '#/components/schemas/AssessmentDimension' }
+        solutionGap: { $ref: '#/components/schemas/AssessmentDimension' }
+        mvpFeasibility: { $ref: '#/components/schemas/AssessmentDimension' }
+        sustainability: { $ref: '#/components/schemas/AssessmentDimension' }
+        paymentIntentNote: { type: string }
+        recommendation: { type: string, enum: [continue_validation, ready_for_brief, not_now] }
+        overallRationale: { type: string, minLength: 5, maxLength: 5000 }
+    Assessment:
+      allOf:
+        - $ref: '#/components/schemas/AssessmentCreate'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+    BriefCreate:
+      type: object
+      required: [title, problemContext, targetUsers, goals, mvpScope, nonGoals, acceptanceCriteria]
+      properties:
+        title: { type: string, maxLength: 180 }
+        problemContext: { type: string, minLength: 20 }
+        targetUsers: { type: string }
+        goals: { type: string }
+        mvpScope: { type: array, minItems: 1, items: { type: string } }
+        nonGoals: { type: array, minItems: 1, items: { type: string } }
+        userScenarios: { type: array, items: { type: string } }
+        functionalRequirements: { type: array, items: { type: string } }
+        acceptanceCriteria: { type: array, minItems: 1, items: { type: string } }
+        risks: { type: array, items: { type: string } }
+        visibility: { type: string, enum: [private, public], default: private }
+    Brief:
+      type: object
+      required: [id, title, status, visibility, currentVersion]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [draft, ready, published, archived] }
+        visibility: { type: string, enum: [private, public] }
+        currentVersion: { type: integer }
+        problemContext: { type: string }
+        targetUsers: { type: string }
+        goals: { type: string }
+        mvpScope: { type: array, items: { type: string } }
+        nonGoals: { type: array, items: { type: string } }
+        acceptanceCriteria: { type: array, items: { type: string } }
+    Opportunity:
+      type: object
+      properties:
+        briefId: { type: string, format: uuid }
+        publicRef: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        category: { type: string }
+        evidenceSummary: { type: object, additionalProperties: true }
+        mvpScope: { type: array, items: { type: string } }
+        acceptanceCriteria: { type: array, items: { type: string } }
+    BuildApplication:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        briefId: { type: string, format: uuid }
+        status: { type: string, enum: [pending, accepted, rejected, withdrawn] }
+        createdAt: { type: string, format: date-time }
+    DeliveryCreate:
+      type: object
+      required: [summary]
+      properties:
+        demoUrl: { type: string, format: uri }
+        sourceUrl: { type: string, format: uri }
+        releaseUrl: { type: string, format: uri }
+        documentationUrl: { type: string, format: uri }
+        summary: { type: string, minLength: 5, maxLength: 5000 }
+        knownLimitations: { type: string, maxLength: 3000 }
+        acceptanceChecklist:
+          type: array
+          items:
+            type: object
+            required: [criterion, passed]
+            properties:
+              criterion: { type: string }
+              passed: { type: boolean }
+              note: { type: string }
+    Delivery:
+      allOf:
+        - $ref: '#/components/schemas/DeliveryCreate'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [submitted, accepted, changes_requested, rejected] }
+            createdAt: { type: string, format: date-time }
