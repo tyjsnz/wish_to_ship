@@ -1,5 +1,7 @@
 # Wish-to-Ship
 
+[![CI](https://github.com/tyjsnz/wish_to_ship/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tyjsnz/wish_to_ship/actions/workflows/ci.yml)
+
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
 > 当前是 **M0：工程基础**。认证、工作区、Wish 和后续业务尚未实现。请查看 [实施状态](docs/IMPLEMENTATION_STATUS.md) 与 [实施计划](docs/IMPLEMENTATION_PLAN.md)。

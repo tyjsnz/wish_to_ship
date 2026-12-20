@@ -1,7 +1,7 @@
 # Implementation Status
 
 - Project: Wish-to-Ship
-- Milestone: M0 — 工程基础（本地关口通过；容器路径待有 Docker 的环境补验）
+- Milestone: M0 — 工程基础（本地关口通过、GitHub Actions 通过；容器路径待有 Docker 的环境补验）
 - Date: 2026-12-21
 - Agent / Owner: DeepSeek Harness / lead
 
@@ -19,12 +19,13 @@
 - [x] 增加 Dockerfile、Docker Compose（PostgreSQL → migrate → app）与 GitHub Actions
 - [x] 重写开发者 README，并确认 `.env`、`.tmp`、依赖和生成物均被忽略
 - [x] 增加跨机器交接手册 `HANDOFF.md`、仓库 Agent 约束 `AGENTS.md` 和跨平台 LF 规则；保留项目所有者提供的 Apache-2.0 `LICENSE`
+- [x] 将 M0 提交 `8515e17` 和标签 `m0-foundation` 推送到 `tyjsnz/wish_to_ship`；分支推送与标签推送触发的两次 GitHub Actions 均成功
 
 ## Not completed
 
 - [ ] **M1–M6 业务工作全部尚未开始**：认证、工作区成员、Wish、证据、Brief、Build、反馈均未实现，这是按里程碑边界有意停在这里。
 - [ ] **容器路径未在本机执行**：当前主机没有可用的 Docker CLI，因此未执行 `docker build`、`docker compose up --build` 或 Compose 健康检查。`Dockerfile` 与 `compose.yaml` 已提供，YAML 语法已验证，CI 中增加了 `docker compose config --quiet`；容器运行时仍需要在有 Docker 的环境补验。
-- [ ] GitHub Actions 工作流未在真实托管 runner 上执行；除容器配置步骤外，其本地等效检查已执行，不能把“工作流文件存在”写成“CI 已通过”。
+- [ ] 尚未执行 Docker 镜像构建或 Compose 完整运行；CI 已成功执行 Compose 配置校验和 Next.js 质量/构建/E2E，但这不等于容器运行时已验证。
 - [ ] `AUTH_SECRET` 目前只是配置模板字段，M1 接入认证时必须生成真实随机值并实际使用，不能使用示例值上线。
 
 ## Files changed
@@ -86,7 +87,8 @@
 | E2E — `pnpm test:e2e` | 通过 | Chromium，6 个测试：桌面/移动页面、页内导航、跳转链接焦点、404、健康检查 |
 | production build — `pnpm build` | 通过 | Next.js 16.5.3；`/` 与 `/_not-found` 静态、`/health` 动态 |
 | standalone 模拟容器 | 通过 | `NEXT_OUTPUT=standalone pnpm build` 后把 standalone、静态资源复制到仓库外临时目录启动；`/`、CSS 资源与 `/health` 均返回成功 |
-| Compose 配置 | 部分验证 | YAML 语法通过；本机无 Docker，未做 schema/运行时验证；CI 增加配置校验步骤 |
+| Compose 配置 | 配置校验通过 | 本机 YAML 语法通过；GitHub Actions 的 `docker compose config --quiet` 成功；本机未做容器运行时验证 |
+| GitHub Actions — CI | 通过 | 提交 `8515e17` 的分支推送 run [50675248700](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675248700) 与标签推送 run [50675311022](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675311022) 均为 success；包含真实 PostgreSQL、质量检查、迁移/seed、单元/集成、构建和 Chromium E2E |
 
 实际执行时间：2026-12-21（Asia/Shanghai）。未执行的检查没有计入通过。
 
@@ -108,7 +110,7 @@
 ## Risks / assumptions
 
 - 唯一未完成的本机验证是 Docker 容器路径；交付前应在有 Docker 的环境运行 Compose，并复核迁移服务退出码和 app 健康检查。当前不应声称容器启动已通过。
-- GitHub Actions 文件只做了本地语法和等效命令验证，尚未有远端运行记录。
+- GitHub Actions 已在 M0 交接提交上实际通过；后续代码/文档提交仍会触发新的运行，不能沿用 `8515e17` 的结果代替新提交的检查。
 - Prisma 7 不支持 Node 23；文档、`.nvmrc` 与 `engines` 已要求 Node 22.12+ 或 24+，但 Node 23 使用者仍需主动切换。
 - Docker Compose 的默认数据库口令是本地开发口令，不可用于生产；生产密钥管理、备份和 TLS 仍属 M6 上线前要求。
 - 测试目前覆盖基础设施和公共壳，不覆盖任何 P0 业务规则；下一阶段必须先写权限失败测试再实现业务。

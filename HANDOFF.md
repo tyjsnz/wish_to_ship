@@ -109,12 +109,13 @@ M0 在本机实际跑过的结果（详见 `docs/IMPLEMENTATION_STATUS.md`）：
 - 在全新数据库上应用迁移成功，seed 连续两次成功；
 - `pnpm build` 成功，`NEXT_OUTPUT=standalone` 构建放到仓库外也能启动并响应 `/`、静态资源、`/health`；
 - 用本机 PostgreSQL 17.12 与 Node 24.24.0 验证。
+- M0 交接提交 `8515e17` 的两次 GitHub Actions 运行（分支推送和标签推送）都在真实托管 runner 上成功；见 [分支推送运行](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675248700) 与 [标签推送运行](https://github.com/tyjsnz/wish_to_ship/actions/runs/50675311022)。
 
 ### 未完成 / 不要误以为已存在
 
 - **M1–M6 全部业务未实现**：没有 Auth.js 配置、登录页、`app_users`、Workspace、Membership、Invitation、审计表、Wish、Evidence、Brief、Build 等。
 - **Docker/Compose 运行时未验证**：原机器没有 Docker CLI。YAML 语法检查通过，已有一个 CI 配置校验步骤，但未执行 `docker build` 或 `docker compose up`。Windows 机器也不需要为此安装 Docker；使用本机 PostgreSQL。
-- **GitHub Actions 未在远端实际跑过**：本地等效检查通过。不要把“有 workflow 文件”说成“CI 已通过”。推送到 GitHub 后应查看真实运行结果。
+- **GitHub Actions 的 M0 检查已实际通过**：证据是提交 `8515e17` 的两次运行。后续每次提交仍需查看自己的真实结果，不能沿用 M0 的绿灯。
 - 当前数据库只有 Prisma 的 `_prisma_migrations` 和 `pgcrypto`；空白业务 schema 是正确状态。
 - 验收 AT-001–AT-025 全部还没通过/未到对应里程碑。AT-008 的两步修订待 M3 前完成。
 - `.env`、数据库数据目录、`.tmp`、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器和测试报告**都不进 Git**，新机器需要重新生成。
@@ -317,7 +318,7 @@ M1 的目标是认证、工作区和权限，不包含 Wish 业务。详细步�
   ```
 
 - `m0-foundation` 是交接检查点标签；后续不要移动/重打它。
-- 推送后查看 GitHub Actions 真实结果。当前 workflow 使用 PostgreSQL 17 service、Node 24、pnpm 缓存，并有 Compose 配置校验。CI 在本机无法替代远端运行记录。
+- 推送后查看本次提交的 GitHub Actions 真实结果。当前 workflow 使用 PostgreSQL 17 service、Node 24、pnpm 缓存，并有 Compose 配置校验。M0 提交 `8515e17` 已成功，但新的 M1 提交仍需单独通过。CI 在本机无法替代远端运行记录。
 
 ## 8. 快速排障
 
@@ -341,4 +342,4 @@ M1 的目标是认证、工作区和权限，不包含 Wish 业务。详细步�
 - [ ] 产品边界、状态机、隐私/权限红线没有因“赶进度”放宽。
 - [ ] 没有提前实现 P1/P2、支付、AI 自动代码/部署或没有里程碑归属的功能。
 - [ ] 已更新 `docs/IMPLEMENTATION_STATUS.md`，列明完成、未完成、测试实际结果、风险、下一步。
-- [ ] 未把 Docker 未验证、CI 未运行或业务验收未执行写成“通过”。
+- [ ] 未把 Docker 运行时未验证或业务验收未执行写成“通过”；CI 只引用本次提交实际成功的结果。
