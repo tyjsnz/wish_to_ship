@@ -27,6 +27,8 @@ services:
       target: builder
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-wishship}:${POSTGRES_PASSWORD:-wishship_dev_password}@postgres:5432/${POSTGRES_DB:-wishship}?schema=public
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET to at least 32 random characters}
     command: sh -c "pnpm db:migrate:deploy && pnpm db:seed"
     depends_on:
       postgres:

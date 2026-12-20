@@ -5,6 +5,7 @@
 - Date: 2026-12-21
 - Agent / Owner: DeepSeek Harness / lead
 - Next milestone: **M2 尚未开始**
+- M1 implementation commit: `dc086ed`；CI/clean-runner 修复提交：`f2eac9b`（均已推送 `origin/main`）
 
 ## Completed
 
@@ -26,6 +27,7 @@
 - [x] 页面：公共壳更新（真实后续里程碑空态）、`/sign-in`、`/sign-in/check-email`、`/workspaces` 创建/列表、`/workspaces/[slug]` Overview、`/workspaces/[slug]/members` 成员管理、`/invitations/[token]` 登录后接受邀请。
 - [x] 客户端可访问性：字段 label/aria-invalid/错误提示、`role=alert`、焦点可见、键盘操作、移动端可用与导航滚动；不展示无后端支撑的需求/市场数据或按钮。
 - [x] 环境/文档同步：`.env.example`、本地忽略 `.env`、README、Compose、Dockerfile、CI（AUTH_SECRET）、`api/openapi.yaml` 的 M1 端点/安全修正、ADR-0003。
+- [x] 已推送 M1 实现与 clean-CI 测试修复到 `origin/main`；提交 `f2eac9b` 的 GitHub Actions run [50689927195](https://github.com/tyjsnz/wish_to_ship/actions/runs/50689927195) **success**（含真实 PostgreSQL 服务、migration/seed、unit/integration、build、Chromium E2E、Compose config）。
 
 ### M0（既有检查点，保留）
 
@@ -108,6 +110,7 @@
 | E2E — `E2E_PORT=3100 pnpm test:e2e` | 通过 | **7 个 Chromium 测试**（10.4s）：M0 健康/公共壳/导航/404/移动布局 + M1 真实一次性魔法链接、创建两个工作区、跨租户 404、匿名 API 401、Owner 邀请、Member 登录接受、单次 Token 重放拒绝、Member 只读、Owner 改角色、Admin 不能管理 Owner/不能转移、最后 Owner API 409。 |
 | `docker compose config --quiet` | 通过 | 带 CI 假 AUTH_SECRET 的配置校验通过；**不等于容器运行时通过**。 |
 | OpenAPI YAML 解析 | 通过 | M1 更新后 23 个 paths / 26 个 schemas，Python YAML 解析通过；不是完整运行时契约测试套件。 |
+| GitHub Actions — CI（M1） | 通过 | 实现提交 `dc086ed` 的 run [50689722673](https://github.com/tyjsnz/wish_to_ship/actions/runs/50689722673) 仅在 fresh runner 缺少 `.tmp` 父目录时 Unit tests 失败，annotation 指向 `tests/unit/email-provider.test.ts` 的 mkdtemp；修复提交 `f2eac9b` 的 run [50689927195](https://github.com/tyjsnz/wish_to_ship/actions/runs/50689927195) **success**（真实 PostgreSQL 迁移/seed、unit/integration、build、Chromium E2E、Compose config）。本条记录的是当时的 M1 代码提交；后续仅文档/Compose env 的提交以 Git 历史为准。 |
 
 执行时间：2026-12-21（Asia/Shanghai）；本机 Node 22.23.4（满足 engines）、pnpm 12.4.1 执行项目脚本、PostgreSQL 17.12 原生 Windows 服务/集群。E2E 实际使用 `E2E_PORT=3100`（3000 被无关 Gitea 占用，未停止它），规范化本地 origin 为 `http://localhost:3100`，Next 服务绑定 `/health` 在 `127.0.0.1:3100`；这是 Next.js 16 对 loopback 请求 URL 规范化的实际偏差，已在 Playwright 配置处理。未执行的检查不计入通过。
 
@@ -133,7 +136,7 @@
 ## Environment / setup deviations (this machine)
 
 - 默认 PATH 的 Node 是 `v21.5.0`（不受支持）；本轮设置进程级 PATH 使用本机已有 `v22.23.4`，满足 `engines`，非交接原来的 Node 24.24.0。没有永久修改系统 PATH。
-- 系统无全局 pnpm；在忽略 `.tmp` 中安装精确 `pnpm@12.4.1` 供项目脚本/CLI。其原生二进制在本机受限环境（即使非受限重试）依赖安装链接阶段栈溢出；仅依赖物化使用 `pnpm@11.29.1` JS 入口 + `--frozen-lockfile`，锁文件/校验由之后 `pnpm@12.4.1` 执行的所有 verify/build/E2E 证明。CI 使用 Node 24 + 官方 pnpm 12.4.1 运行 `--frozen-lockfile`，需在远端结果确认（未提交/推送前不能声称 CI 已过）。
+- 系统无全局 pnpm；在忽略 `.tmp` 中安装精确 `pnpm@12.4.1` 供项目脚本/CLI。其原生二进制在本机受限环境（即使非受限重试）依赖安装链接阶段栈溢出；仅依赖物化使用 `pnpm@11.29.1` JS 入口 + `--frozen-lockfile`，锁文件/校验由之后 `pnpm@12.4.1` 执行的所有 verify/build/E2E 证明，且 GitHub Actions Node 24 + 官方 pnpm 12.4.1 `pnpm install --frozen-lockfile` 实际成功（run 50689927195）。
 - 本机原无 PostgreSQL 17；在忽略 `.tmp` 下载校验 EDB PostgreSQL 17.12 Windows x64，运行原生集群 `127.0.0.1:5432`（后台任务，非 Docker），`wishship` 为 LOGIN CREATEDB 非超级用户/数据库 owner；`.tmp/pgdata` 与工具均忽略，不提交。
 - 3000 被无关 Gitea 占用；未停止它。E2E 使用 `E2E_PORT=3100`，本地测试域名/origin 为 `localhost:3100`，服务绑定 127.0.0.1。Playwright 配置支持 E2E_PORT，不改变生产默认 3000。
 - Docker CLI 存在但守护进程/Code 不可用；按要求使用原生 PostgreSQL；容器路径仍未验证。
@@ -152,6 +155,6 @@
 ## Next actions
 
 1. 用户已经明确授权开始 M1 并让 Agent 自行确认；本轮完成后**停在 M2 之前**，不开始 Wish/市场/任何 M2 代码。
-2. 以清晰 M1 提交（例如 `feat(m1): add authenticated workspace access control`）只纳入本清单相关文件，确认未跟踪 `.env`/`.tmp`/DB/生成物/报告；推送 `main` 后查看本次 GitHub Actions 真实结果。**在看到该提交的实际运行前，不能把本地通过写成远端 CI 通过。**
+2. （已完成）M1 以 `dc086ed feat(m1): add authenticated workspace access control` 提交，clean-runner 单测修复 `f2eac9b fix(test): create mail capture root in clean CI` 已推送 `main`；`f2eac9b` 的 Actions run 50689927195 成功。后续新提交仍需以各自 Actions 实际结果为准，不沿用本次绿灯。
 3. 在有 Docker 的环境补验 `docker compose up --build`、迁移服务退出状态、应用 health、本地邮件卷与登录；在有真实 Resend key 的非生产收件环境验证投递/退信/限流。
 4. 进入 M2 前复核 PRD/ADR/IMPLEMENTATION_PLAN 的 C-01/C-07/C-12/C-13 与当前 OpenAPI，先冻结 M2 Wish 合同；为 Wish 公开/私有 DTO、workspace_id 注入查询、AT-002/003 写权限失败测试；不要在 M1 之后跳级做 M3–M6。

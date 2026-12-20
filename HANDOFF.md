@@ -6,7 +6,7 @@
 - 分支：`main`
 - 交接日期：2026-12-21
 - 当前检查点：**M1 身份、工作区与权限已实现且本地关口通过；M2 未开始**
-- 既有稳定标记：`m0-foundation` 指向 M0 提交 `8515e17`（不要移动/重打）；M1 的提交/标签以实际 Git 历史与 `docs/IMPLEMENTATION_STATUS.md` 为准
+- 既有稳定标记：`m0-foundation` 指向 M0 提交 `8515e17`（不要移动/重打）；M1 实现提交 `dc086ed`、clean-CI 测试修复提交 `f2eac9b` 已推送 `main`（无额外 M1 标签，以实际 Git 历史与 `docs/IMPLEMENTATION_STATUS.md` 为准）
 - 最新测试/风险明细：`docs/IMPLEMENTATION_STATUS.md`
 
 > 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。若工程状态描述不同，以最新 `docs/IMPLEMENTATION_STATUS.md` 为准；业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准。
@@ -82,7 +82,7 @@ Wish-to-Ship 是“真实问题发现 → 证据验证 → 可解释评估 → B
 - 邀请随机 256-bit Token，只存 SHA-256；7 天过期、单次使用、邮箱匹配；创建/撤销/接受、失败确定结果；创建/撤销/接受与审计同事务。
 - 页面 `/sign-in`、`/sign-in/check-email`、`/workspaces`、`/workspaces/[slug]`、`/workspaces/[slug]/members`、`/invitations/[token]`；公共壳和未开放模块诚实空态。
 - 本地文件邮件捕获器和 Resend 适配器（仅假 fetch 单测）；没有真实外发。
-- 实测：verify 通过（formatter/lint/typecheck/unit 9 文件 45 测试/integration 5 文件 16 测试）；build 通过（带本地 env 与无 env 两种）；Chromium E2E 7 测试通过；空库 fresh 迁移 M0→M1、seed×2 通过；Compose 配置校验通过。**详情和命令见 `docs/IMPLEMENTATION_STATUS.md`，不要把这些数字与 M0 数字混淆。**
+- 实测：verify 通过（formatter/lint/typecheck/unit 9 文件 45 测试/integration 5 文件 16 测试）；build 通过（带本地 env 与无 env 两种）；Chromium E2E 7 测试通过；空库 fresh 迁移 M0→M1、seed×2 通过；Compose 配置校验通过。GitHub Actions：首次 `dc086ed` 的 run 50689722673 仅因 clean runner 无 `.tmp` 父目录导致单测 mkdtemp 失败，已用 `f2eac9b` 显式创建该父目录；`f2eac9b` 的 run [50689927195](https://github.com/tyjsnz/wish_to_ship/actions/runs/50689927195) **success**（真实 PostgreSQL migration/seed、unit/integration、build、Chromium E2E、Compose config）。**详情见 `docs/IMPLEMENTATION_STATUS.md`，不要把 M1 数字与 M0 数字混淆。**
 
 ### 未完成 / 不要误以为已存在
 
@@ -213,9 +213,9 @@ M2 目标（详见 `docs/AGENT_TASKS.md` M2、`docs/IMPLEMENTATION_PLAN.md` §5/
 ## 7. Git 与版本同步
 
 - 只推 `main` 的正常快进历史，不 force push。保留 Apache-2.0 LICENSE。
-- 每个里程碑只提交相关内容；`git status --short`、`git diff --cached --name-only` 检查 `.env`/`.tmp`/DB/生成物/报告未加入。里程碑提交如 `feat(m1): add authenticated workspace access control`（以实际提交为准），推送后查看**本次提交**的 GitHub Actions 真实运行结果；不能沿用旧运行结论。Actions 需 `AUTH_SECRET` CI-only 值（workflow 已有，非真实密钥）；本地 CI 前确认 `docker compose config` 环境。
+- 每个里程碑只提交相关内容；`git status --short`、`git diff --cached --name-only` 检查 `.env`/`.tmp`/DB/生成物/报告未加入。M1 已按 `dc086ed feat(m1): add authenticated workspace access control` 提交，CI 修复 `f2eac9b fix(test): create mail capture root in clean CI` 后推送，run 50689927195 success；后续提交仍要查看各自的 GitHub Actions 真实运行结果，不能沿用旧运行结论。Actions 需 `AUTH_SECRET` CI-only 值（workflow 已有，非真实密钥）；本地 CI 前确认 `docker compose config` 环境（`migrate` 服务也注入 APP_URL/AUTH_SECRET，否则 seed 的环境校验失败）。
 - `AGENTS.md` 末尾 Next.js 自动块（nextjs-agent-rules / upgrade reminders）由 Next 工具在读/生成时维护；不要无故删，随工作提交保持树干净，不要为清理 diff 回退真实指令变更。
-- 未提交/推送前不能写“M1 CI 已通过”。`docs/IMPLEMENTATION_STATUS.md` 的 Not completed/Next actions 要以最终 Git 操作后事实更新。
+- 未提交/推送前不能写“CI 已通过”。`docs/IMPLEMENTATION_STATUS.md` 的 Not completed/Next actions 要以最终 Git 操作后事实更新；远端记录写实际 commit SHA 与 run URL。
 
 ## 8. 快速排障
 
@@ -242,4 +242,4 @@ M2 目标（详见 `docs/AGENT_TASKS.md` M2、`docs/IMPLEMENTATION_PLAN.md` §5/
 - [x] M1 实际通过 `pnpm verify`（含 formatter/lint/typecheck/unit/integration）、生产 build（含无 env 的构建验证）、Chromium E2E 7 测试、空库 M0→M1 迁移/seed×2、Compose config 校验；未验证的 Docker 运行时/Resend 真实投递没有写成通过。
 - [x] 服务端授权、私有 DTO/错误不可区分、最后 Owner/并发转移、邀请哈希/过期/重用/邮箱匹配、审计和日志脱敏有成功+拒绝断言；未提前做 M2–M6。
 - [x] `docs/IMPLEMENTATION_STATUS.md` 已更新为 M1 实际结果、未完成/风险、下一步；`docs/IMPLEMENTATION_PLAN.md`/README/ADR-0003/HANDOFF/OpenAPI/env/CI/Compose 同步。
-- [ ] 如尚未执行：按项目流程提交并推送 M1，查看**本次提交** GitHub Actions 真实结果；未做前不要在远端结果处写绿。
+- [x] M1 已提交/推送：`dc086ed` → clean-CI 修复 `f2eac9b`；后者 GitHub Actions run [50689927195](https://github.com/tyjsnz/wish_to_ship/actions/runs/50689927195) 为 **success**。本次文档/Compose env 收尾提交仍需以它自己的 Actions 结果为准。
