@@ -1,13 +1,25 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.0.0
+  version: 1.1.0
   description: |-
-    API contract draft for the Wish-to-Ship MVP. All state transitions and access checks
+    API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
+
+    Implementation status (M2 checkpoint, 2026-12-30):
+    - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, and the M2
+      Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
+      `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`).
+    - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
+    - All `/wishes/{wishId}/{evidence,transition,assessment,briefs}` and all `/builder/*`,
+      `/briefs/*`, `/build-projects/*`, `/deliveries/*` paths are UNIMPLEMENTED future
+      drafts (M3–M5) and are not served by the current application.
+    - Errors always use `ApiError` (`error.code`, `error.message`, `error.requestId`) and
+      never include stack traces, SQL, or private Wish content. Unauthenticated requests to
+      `/wishes*` return 401; resources the actor cannot see return an indistinguishable 404.
 servers:
   - url: https://api.example.com/api/v1
-    description: Replace with deployment URL
+    description: Replace with deployment URL (includes the /api/v1 base path)
 security:
   - sessionAuth: []
 tags:
@@ -20,22 +32,54 @@ tags:
   - name: Deliveries
   - name: Workspaces
 paths:
+  /public/wish-categories:
+    get:
+      tags: [Public Wishes]
+      operationId: listWishCategories
+      security: []
+      summary: List active wish categories (implemented in M2)
+      responses:
+        '200':
+          description: Active categories ordered by sortOrder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WishCategory' }
   /public/wishes:
     get:
       tags: [Public Wishes]
       operationId: listPublicWishes
       security: []
-      summary: List public wishes
+      summary: List public, non-archived wishes (implemented in M2)
+      description: |
+        Server-enforced filter `visibility = 'public' AND archived_at IS NULL AND status <> 'archived'`
+        is applied before any query filter. `total` is counted with the exact same WHERE clause.
+        `q` performs escaped ILIKE substring matching (backed by pg_trgm GIN indexes) over title,
+        problemStatement, targetUser and usageScenario; whitespace-separated terms are ANDed.
       parameters:
         - in: query
           name: q
           schema: { type: string, maxLength: 120 }
         - in: query
           name: status
-          schema: { type: string, enum: [submitted, validating, validated, build_ready, building, shipped, adopted] }
+          schema:
+            type: string
+            enum: [submitted, triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now]
         - in: query
           name: category
-          schema: { type: string }
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]{1,40}$' }
+        - in: query
+          name: tag
+          schema: { type: string, minLength: 1, maxLength: 32 }
+        - in: query
+          name: sort
+          schema: { $ref: '#/components/schemas/PublicWishSort', default: newest }
         - in: query
           name: page
           schema: { type: integer, minimum: 1, default: 1 }
@@ -50,93 +94,161 @@ paths:
               schema:
                 type: object
                 required: [items, page, limit, total]
+                additionalProperties: false
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/PublicWish' }
-                  page: { type: integer }
-                  limit: { type: integer }
-                  total: { type: integer }
+                    items: { $ref: '#/components/schemas/PublicWishSummary' }
+                  page: { type: integer, minimum: 1 }
+                  limit: { type: integer, minimum: 1, maximum: 50 }
+                  total: { type: integer, minimum: 0 }
         '400': { $ref: '#/components/responses/BadRequest' }
   /public/wishes/{slug}:
     get:
       tags: [Public Wishes]
       operationId: getPublicWish
       security: []
-      summary: Get a public wish by slug
+      summary: Get a public, non-archived wish by slug (implemented in M2)
+      description: Private, archived, or nonexistent slugs all return an identical 404 WISH_NOT_FOUND body (aside from requestId). Response never contains ownerUserId, workspace info, email, phone, contact or auth identity fields.
       parameters:
         - $ref: '#/components/parameters/Slug'
       responses:
         '200':
-          description: Public wish detail
+          description: Public wish detail envelope
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PublicWishDetail' }
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/PublicWishDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
   /wishes:
     post:
       tags: [Wishes]
       operationId: createWish
-      summary: Create a wish
+      summary: Create a wish in `submitted` status (implemented in M2)
+      description: |
+        Initial status is always `submitted`; a `wish_status_history` row (`NULL -> submitted`)
+        and a `wish.created` audit record are written in the same transaction. If `visibility`
+        is `public`, `confirmPublicConsent` must be `true` (otherwise 400 `PUBLIC_CONSENT_REQUIRED`).
+        Optional `Idempotency-Key` (hashed at rest with SHA-256) scopes to the actor: same key and
+        same normalized payload replays the original wish with HTTP 200; same key with a different
+        payload returns 409 `IDEMPOTENCY_CONFLICT`. Anti-spam limit: 20 creations per actor per
+        rolling hour (returns 429 `RATE_LIMITED` and `Retry-After`); replays do not consume quota.
+        Creating under `workspaceSlug` requires active membership (otherwise indistinguishable 404).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/WishCreate' }
       responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-    get:
-      tags: [Wishes]
-      operationId: listMyWishes
-      summary: List wishes visible to the current user
-      parameters:
-        - in: query
-          name: workspaceSlug
-          schema: { type: string }
-        - in: query
-          name: status
-          schema: { type: string }
-        - in: query
-          name: page
-          schema: { type: integer, minimum: 1, default: 1 }
-      responses:
         '200':
-          description: Current user's wishes
+          description: Idempotent replay of the previously created wish (same Idempotency-Key and payload)
           content:
             application/json:
               schema:
                 type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '201':
+          description: Wish created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [Wishes]
+      operationId: listMyWishes
+      summary: List wishes visible to the current actor (implemented in M2)
+      description: Only wishes owned by the actor or belonging to a workspace the actor belongs to. Non-member `workspaceSlug` returns 404 `WORKSPACE_NOT_FOUND`.
+      parameters:
+        - in: query
+          name: workspaceSlug
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,48}$' }
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/WishStatus' }
+        - in: query
+          name: visibility
+          schema: { $ref: '#/components/schemas/WishVisibility' }
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: sort
+          schema: { $ref: '#/components/schemas/PublicWishSort', default: newest }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Authorized wish page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, limit, total]
+                additionalProperties: false
                 properties:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/WishPrivateDetail' }
-                  page: { type: integer }
+                  page: { type: integer, minimum: 1 }
+                  limit: { type: integer, minimum: 1, maximum: 50 }
+                  total: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /wishes/{wishId}:
     get:
       tags: [Wishes]
       operationId: getWish
-      summary: Get wish detail after authorization
+      summary: Get private/authorized wish detail (implemented in M2)
+      description: Creator or (for workspace wishes) any current workspace member may read. Others receive 404, not resource content. Use the public endpoint for public visitors.
       parameters:
         - $ref: '#/components/parameters/WishId'
       responses:
         '200':
-          description: Wish detail
+          description: Authorized wish detail envelope
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Wishes]
       operationId: updateWish
-      summary: Update editable wish fields; status is not directly patchable
+      summary: Update editable content fields only (implemented in M2)
+      description: |
+        Strict body: `status`, `visibility`, `workspaceSlug`, `workspaceId`, `ownerUserId`
+        are rejected with 400 VALIDATION_ERROR (use the explicit `/visibility` and `/archive`
+        actions instead). Archived wishes cannot be edited (409 `WISH_ALREADY_ARCHIVED`).
+        Allowed actors: personal wish creator; workspace wish creator or workspace Owner/Admin.
+        Other non-managers who can view receive 403 `WISH_ACTION_FORBIDDEN`; others 404.
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
@@ -146,13 +258,90 @@ paths:
             schema: { $ref: '#/components/schemas/WishUpdate' }
       responses:
         '200':
-          description: Updated
+          description: Updated wish
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /wishes/{wishId}/visibility:
+    post:
+      tags: [Wishes]
+      operationId: changeWishVisibility
+      summary: Explicitly change visibility with fresh public consent (implemented in M2, C-07)
+      description: |
+        Allowed actors same as edit. Moving private -> public (including re-publicizing after
+        withdrawal) requires `confirmPublicConsent: true` (else 400 `PUBLIC_CONSENT_REQUIRED`)
+        and writes a fresh `publicConsentAt`. Moving public -> private clears `publicConsentAt`
+        immediately and removes the wish from all public endpoints. Same-value calls are a 200
+        no-op. Every real change writes a `wish.visibility_changed` audit record in the same
+        transaction (never containing private body text). Archived wishes return 409.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishVisibilityInput' }
+      responses:
+        '200':
+          description: Visibility updated (or unchanged no-op)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /wishes/{wishId}/archive:
+    post:
+      tags: [Wishes]
+      operationId: archiveWish
+      summary: Archive a submitted wish via dedicated action (implemented in M2, AT-024)
+      description: |
+        M2's only status-changing endpoint: allows `submitted -> archived` only (other
+        transitions belong to M3). Allowed actors same as edit. Atomically sets
+        `status = 'archived'` and `archivedAt`, inserts `wish_status_history`, and writes
+        `wish.archived` audit. Archived wishes disappear from all public list/detail/search
+        responses while private history/audit records are retained. Concurrent repeat calls:
+        first succeeds (200), subsequent calls fail with 409 `WISH_ALREADY_ARCHIVED`.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WishArchiveInput' }
+      responses:
+        '200':
+          description: Wish archived
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wish]
+                additionalProperties: false
+                properties:
+                  wish: { $ref: '#/components/schemas/WishPrivateDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /wishes/{wishId}/evidence:
     post:
       tags: [Evidence]
@@ -686,18 +875,21 @@ components:
     sessionAuth:
       type: apiKey
       in: cookie
-      name: session
+      name: authjs.session-token
+      description: Auth.js database session cookie (HTTPS deployments use __Secure-authjs.session-token).
   parameters:
     WishId:
       in: path
       name: wishId
       required: true
+      description: Wish UUID. Non-UUID or unauthorized IDs return an indistinguishable 404.
       schema: { type: string, format: uuid }
     Slug:
       in: path
       name: slug
       required: true
-      schema: { type: string }
+      description: Public wish slug (18 lowercase alphanumeric characters).
+      schema: { type: string, pattern: '^[a-z0-9]{18}$' }
     BriefId:
       in: path
       name: briefId
@@ -718,29 +910,44 @@ components:
       name: invitationId
       required: true
       schema: { type: string, format: uuid }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: Optional 1-128 character client key; only its SHA-256 hash is stored. Scoped per authenticated actor and operation.
+      schema: { type: string, minLength: 1, maxLength: 128 }
   responses:
     BadRequest:
-      description: Invalid input
+      description: Invalid input, validation failure, or missing public consent (code VALIDATION_ERROR or PUBLIC_CONSENT_REQUIRED)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Unauthorized:
-      description: Authentication required
+      description: Authentication required (code AUTHENTICATION_REQUIRED)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Forbidden:
-      description: Access denied
+      description: Access denied or known resource action not allowed for role (code WISH_ACTION_FORBIDDEN or CSRF rejection)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     NotFound:
-      description: Resource not found
+      description: Resource not found or not visible to the actor (code WISH_NOT_FOUND, WORKSPACE_NOT_FOUND)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Conflict:
-      description: State conflict or duplicate request
+      description: State conflict, already archived, or idempotency payload mismatch (code WISH_ALREADY_ARCHIVED, WISH_STATE_CONFLICT, IDEMPOTENCY_CONFLICT)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TooManyRequests:
+      description: Creation rate limit exceeded (code RATE_LIMITED)
+      headers:
+        Retry-After:
+          description: Seconds until the caller can retry
+          schema: { type: integer, minimum: 1 }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
@@ -757,73 +964,182 @@ components:
             message: { type: string }
             details: { type: object, additionalProperties: true }
             requestId: { type: string }
+    OccurrenceFrequency:
+      type: string
+      enum: [once, daily, weekly, monthly, unknown]
+    WishVisibility:
+      type: string
+      enum: [public, private]
+    WishStatus:
+      type: string
+      enum: [draft, submitted, triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now, archived]
+    PublicWishSort:
+      type: string
+      enum: [newest, oldest, recently_updated]
+    WishCategory:
+      type: object
+      required: [key, label, sortOrder]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: '^[a-z][a-z0-9_]{1,40}$' }
+        label: { type: string, minLength: 1, maxLength: 40 }
+        sortOrder: { type: integer }
     WishCreate:
       type: object
-      required: [title, problemStatement, targetUser, usageScenario, occurrenceFrequency, visibility]
+      additionalProperties: false
+      required: [title, problemStatement, targetUser, usageScenario, occurrenceFrequency, currentSolution, visibility]
       properties:
         title: { type: string, minLength: 5, maxLength: 140 }
         problemStatement: { type: string, minLength: 20, maxLength: 10000 }
         targetUser: { type: string, minLength: 2, maxLength: 300 }
         usageScenario: { type: string, minLength: 5, maxLength: 2000 }
-        occurrenceFrequency: { type: string, enum: [once, daily, weekly, monthly, unknown] }
-        currentSolution: { type: string, maxLength: 2000 }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+        currentSolution:
+          type: string
+          minLength: 2
+          maxLength: 2000
+          description: Required (C-01); user may explicitly write "目前没有解决办法".
         expectedOutcome: { type: string, maxLength: 2000 }
         impactDescription: { type: string, maxLength: 2000 }
-        categoryKey: { type: string }
-        tags: { type: array, maxItems: 10, items: { type: string, maxLength: 32 } }
-        visibility: { type: string, enum: [public, private] }
-        workspaceSlug: { type: string }
-        confirmPublicConsent: { type: boolean }
+        categoryKey:
+          type: [string, 'null']
+          pattern: '^[a-z][a-z0-9_]{1,40}$'
+          description: Must reference an active wish category when non-null.
+        tags:
+          type: array
+          maxItems: 10
+          description: Tags are trimmed, lowercased, and de-duplicated; at most 10 unique tags.
+          items: { type: string, minLength: 1, maxLength: 32 }
+        visibility: { $ref: '#/components/schemas/WishVisibility' }
+        workspaceSlug:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,48}$'
+          description: Omit for a personal wish; non-members receive 404.
+        confirmPublicConsent:
+          type: boolean
+          description: Required true when visibility is public (C-07).
     WishUpdate:
       type: object
+      additionalProperties: false
       minProperties: 1
+      description: Content-only update. Never accepts status, visibility, workspaceSlug, workspaceId or ownerUserId.
       properties:
         title: { type: string, minLength: 5, maxLength: 140 }
         problemStatement: { type: string, minLength: 20, maxLength: 10000 }
-        targetUser: { type: string, maxLength: 300 }
-        usageScenario: { type: string, maxLength: 2000 }
-        currentSolution: { type: string, maxLength: 2000 }
-        expectedOutcome: { type: string, maxLength: 2000 }
-        impactDescription: { type: string, maxLength: 2000 }
-        visibility: { type: string, enum: [public, private] }
-    PublicWish:
+        targetUser: { type: string, minLength: 2, maxLength: 300 }
+        usageScenario: { type: string, minLength: 5, maxLength: 2000 }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+        currentSolution: { type: string, minLength: 2, maxLength: 2000 }
+        expectedOutcome: { type: [string, 'null'], maxLength: 2000 }
+        impactDescription: { type: [string, 'null'], maxLength: 2000 }
+        categoryKey:
+          type: [string, 'null']
+          pattern: '^[a-z][a-z0-9_]{1,40}$'
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 32 }
+    WishVisibilityInput:
       type: object
-      required: [publicRef, slug, title, summary, status, category, createdAt]
+      additionalProperties: false
+      required: [visibility]
       properties:
+        visibility: { $ref: '#/components/schemas/WishVisibility' }
+        confirmPublicConsent:
+          type: boolean
+          description: Must be true whenever changing private -> public (including re-publicizing).
+    WishArchiveInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 500 }
+    WishPermissions:
+      type: object
+      additionalProperties: false
+      required: [canEdit, canChangeVisibility, canArchive]
+      description: Server-computed hints for the current viewer; every mutation re-checks authorization on the server.
+      properties:
+        canEdit: { type: boolean }
+        canChangeVisibility: { type: boolean }
+        canArchive: { type: boolean }
+    PublicWishSummary:
+      type: object
+      additionalProperties: false
+      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt]
+      description: Minimal public summary allowlist. Never includes id, ownerUserId, workspace fields, contact details or PII.
+      properties:
+        publicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string, description: Truncated plain-text summary of problemStatement. }
+        status: { $ref: '#/components/schemas/WishStatus' }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags:
+          type: array
+          items: { type: string }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PublicWishDetail:
+      type: object
+      additionalProperties: false
+      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, problemStatement, targetUser, usageScenario, currentSolution, expectedOutcome, impactDescription]
+      description: Explicit public detail allowlist (18 fields, no inheritance from private models). Evidence summaries and public Brief arrive in M3/M4.
+      properties:
+        publicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        status: { $ref: '#/components/schemas/WishStatus' }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags:
+          type: array
+          items: { type: string }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        problemStatement: { type: string }
+        targetUser: { type: string }
+        usageScenario: { type: string }
+        currentSolution: { type: string }
+        expectedOutcome: { type: [string, 'null'] }
+        impactDescription: { type: [string, 'null'] }
+    WishPrivateDetail:
+      type: object
+      additionalProperties: false
+      required: [id, publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, problemStatement, targetUser, usageScenario, currentSolution, expectedOutcome, impactDescription, visibility, ownerUserId, workspaceId, workspaceSlug, workspaceName, publicConsentAt, archivedAt, permissions]
+      description: Authorized-only detail schema (explicit fields; never used by public endpoints).
+      properties:
+        id: { type: string, format: uuid }
         publicRef: { type: string }
         slug: { type: string }
         title: { type: string }
         summary: { type: string }
-        status: { type: string }
-        category: { type: string }
+        status: { $ref: '#/components/schemas/WishStatus' }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags:
+          type: array
+          items: { type: string }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
         createdAt: { type: string, format: date-time }
-        evidenceSummary:
-          type: object
-          properties:
-            independentParticipants: { type: integer }
-            sampleOffers: { type: integer }
-            trialOptIns: { type: integer }
-            interviews: { type: integer }
-    PublicWishDetail:
-      allOf:
-        - $ref: '#/components/schemas/PublicWish'
-        - type: object
-          properties:
-            problemStatement: { type: string }
-            targetUser: { type: string }
-            usageScenario: { type: string }
-            currentSolution: { type: string }
-            expectedOutcome: { type: string }
-            publicBrief: { $ref: '#/components/schemas/Brief' }
-    WishPrivateDetail:
-      allOf:
-        - $ref: '#/components/schemas/PublicWishDetail'
-        - type: object
-          properties:
-            id: { type: string, format: uuid }
-            visibility: { type: string, enum: [public, private] }
-            ownerUserId: { type: string, format: uuid }
-            workspaceSlug: { type: [string, 'null'] }
+        updatedAt: { type: string, format: date-time }
+        problemStatement: { type: string }
+        targetUser: { type: string }
+        usageScenario: { type: string }
+        currentSolution: { type: string }
+        expectedOutcome: { type: [string, 'null'] }
+        impactDescription: { type: [string, 'null'] }
+        visibility: { $ref: '#/components/schemas/WishVisibility' }
+        ownerUserId: { type: string, format: uuid }
+        workspaceId: { type: [string, 'null'], format: uuid }
+        workspaceSlug: { type: [string, 'null'] }
+        workspaceName: { type: [string, 'null'] }
+        publicConsentAt: { type: [string, 'null'], format: date-time }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        permissions: { $ref: '#/components/schemas/WishPermissions' }
     EvidenceCreate:
       type: object
       required: [evidenceType, summary, consentScope]

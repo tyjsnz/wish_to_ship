@@ -2,6 +2,8 @@
 -- The runtime ORM migration may adapt naming/types, but must preserve these constraints.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- 2026-12-30 M2 (C-13): trigram GIN indexes back Chinese substring ILIKE search.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE app_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -50,26 +52,38 @@ CREATE TABLE workspace_invitations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 2026-12-30 M2 (C-13): controlled category dictionary seeded idempotently by prisma/seed.ts.
+CREATE TABLE wish_categories (
+  key TEXT PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9_]{1,40}$'),
+  label TEXT NOT NULL CHECK (char_length(btrim(label)) BETWEEN 1 AND 40),
+  sort_order INTEGER NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Note: runtime M2 migration creates M2-owned columns only; contact_share_* and
+-- assigned_moderator_id stay deferred to their owning milestones (see ADR-0004).
 CREATE TABLE wishes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  public_ref TEXT NOT NULL UNIQUE,
-  slug TEXT NOT NULL UNIQUE,
-  title TEXT NOT NULL CHECK (char_length(title) BETWEEN 5 AND 140),
-  problem_statement TEXT NOT NULL CHECK (char_length(problem_statement) BETWEEN 20 AND 10000),
-  target_user TEXT NOT NULL,
-  usage_scenario TEXT NOT NULL,
+  public_ref TEXT NOT NULL UNIQUE CHECK (public_ref ~ '^W-[A-Z0-9]{8}$'),
+  slug TEXT NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]{18}$'),
+  title TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 5 AND 140),
+  problem_statement TEXT NOT NULL CHECK (char_length(btrim(problem_statement)) BETWEEN 20 AND 10000),
+  target_user TEXT NOT NULL CHECK (char_length(btrim(target_user)) BETWEEN 2 AND 300),
+  usage_scenario TEXT NOT NULL CHECK (char_length(btrim(usage_scenario)) BETWEEN 5 AND 2000),
   occurrence_frequency TEXT NOT NULL CHECK (occurrence_frequency IN ('once', 'daily', 'weekly', 'monthly', 'unknown')),
-  current_solution TEXT,
-  expected_outcome TEXT,
-  impact_description TEXT,
-  category_key TEXT,
-  tags TEXT[] NOT NULL DEFAULT '{}',
-  visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+  -- 2026-12-30 C-01: current solution is required; "目前没有解决办法" is an explicit valid answer.
+  current_solution TEXT NOT NULL CHECK (char_length(btrim(current_solution)) BETWEEN 2 AND 2000),
+  expected_outcome TEXT CHECK (expected_outcome IS NULL OR char_length(expected_outcome) <= 2000),
+  impact_description TEXT CHECK (impact_description IS NULL OR char_length(impact_description) <= 2000),
+  category_key TEXT REFERENCES wish_categories(key) ON DELETE RESTRICT,
+  tags TEXT[] NOT NULL DEFAULT '{}' CHECK (cardinality(tags) <= 10),
+  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public', 'private')),
   status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN (
     'draft', 'submitted', 'triage', 'needs_info', 'validating', 'validated',
     'brief_draft', 'build_ready', 'building', 'shipped', 'adopted', 'not_now', 'archived'
   )),
-  owner_user_id UUID NOT NULL REFERENCES app_users(id),
+  owner_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
   workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE,
   source_type TEXT NOT NULL DEFAULT 'direct' CHECK (source_type IN ('direct', 'import', 'community', 'api')),
   public_consent_at TIMESTAMPTZ,
@@ -79,26 +93,56 @@ CREATE TABLE wishes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   archived_at TIMESTAMPTZ,
-  CHECK (visibility <> 'public' OR public_consent_at IS NOT NULL)
+  -- 2026-12-30 C-07: private wishes must not retain current public consent.
+  CHECK ((visibility = 'public' AND public_consent_at IS NOT NULL) OR (visibility = 'private' AND public_consent_at IS NULL)),
+  CHECK ((status = 'archived') = (archived_at IS NOT NULL))
 );
 
 CREATE INDEX idx_wishes_public_discovery ON wishes (status, created_at DESC)
   WHERE visibility = 'public' AND archived_at IS NULL;
+CREATE INDEX idx_wishes_public_created ON wishes (created_at DESC, id DESC)
+  WHERE visibility = 'public' AND archived_at IS NULL AND status <> 'archived';
+CREATE INDEX idx_wishes_public_updated ON wishes (updated_at DESC, created_at DESC, id DESC)
+  WHERE visibility = 'public' AND archived_at IS NULL AND status <> 'archived';
 CREATE INDEX idx_wishes_workspace_status ON wishes (workspace_id, status, updated_at DESC)
   WHERE archived_at IS NULL;
 CREATE INDEX idx_wishes_owner ON wishes (owner_user_id, created_at DESC);
+CREATE INDEX idx_wishes_category ON wishes (category_key) WHERE category_key IS NOT NULL;
 CREATE INDEX idx_wishes_tags ON wishes USING GIN (tags);
-CREATE INDEX idx_wishes_search ON wishes USING GIN (
-  to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(problem_statement, '') || ' ' || coalesce(target_user, '') || ' ' || coalesce(usage_scenario, ''))
+-- 2026-12-30 C-13: to_tsvector('simple') fails to recall unspaced Chinese substrings;
+-- use pg_trgm GIN indexes + escaped ILIKE substring matching instead.
+CREATE INDEX idx_wishes_title_trgm ON wishes USING GIN (title gin_trgm_ops);
+CREATE INDEX idx_wishes_problem_trgm ON wishes USING GIN (problem_statement gin_trgm_ops);
+CREATE INDEX idx_wishes_target_user_trgm ON wishes USING GIN (target_user gin_trgm_ops);
+CREATE INDEX idx_wishes_scenario_trgm ON wishes USING GIN (usage_scenario gin_trgm_ops);
+
+-- 2026-12-30 M2 (C-12): hashed idempotency records for safe create retries.
+CREATE TABLE idempotency_keys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL CHECK (char_length(btrim(scope)) BETWEEN 1 AND 80),
+  key_hash TEXT NOT NULL CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+  request_hash TEXT NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+  wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (actor_user_id, scope, key_hash)
 );
+CREATE INDEX idx_idempotency_keys_created_at ON idempotency_keys (created_at);
 
 CREATE TABLE wish_status_history (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  from_status TEXT,
-  to_status TEXT NOT NULL,
-  actor_user_id UUID REFERENCES app_users(id),
-  reason TEXT,
+  from_status TEXT CHECK (from_status IS NULL OR from_status IN (
+    'draft', 'submitted', 'triage', 'needs_info', 'validating', 'validated',
+    'brief_draft', 'build_ready', 'building', 'shipped', 'adopted', 'not_now', 'archived'
+  )),
+  to_status TEXT NOT NULL CHECK (to_status IN (
+    'draft', 'submitted', 'triage', 'needs_info', 'validating', 'validated',
+    'brief_draft', 'build_ready', 'building', 'shipped', 'adopted', 'not_now', 'archived'
+  )),
+  -- 2026-12-30: actor_user_id RESTRICT + length/reason checks mirror M2 migration.
+  actor_user_id UUID REFERENCES app_users(id) ON DELETE RESTRICT,
+  reason TEXT CHECK (reason IS NULL OR char_length(reason) <= 500),
   exception_approved BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

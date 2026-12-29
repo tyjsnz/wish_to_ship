@@ -84,6 +84,9 @@ model AppUser {
   invitationsSent     WorkspaceInvitation[] @relation("InvitationInviter")
   invitationsAccepted WorkspaceInvitation[] @relation("InvitationAcceptor")
   auditLogs           AuditLog[]
+  ownedWishes         Wish[]                @relation("WishOwner")
+  wishStatusChanges   WishStatusHistory[]   @relation("WishStatusHistoryActor")
+  idempotencyKeys     IdempotencyKey[]
 
   @@map("app_users")
 }
@@ -102,6 +105,7 @@ model Workspace {
   memberships WorkspaceMembership[]
   invitations WorkspaceInvitation[]
   auditLogs   AuditLog[]
+  wishes      Wish[]
 
   @@index([ownerUserId])
   @@index([createdAt])
@@ -159,4 +163,82 @@ model AuditLog {
   @@index([workspaceId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("audit_logs")
+}
+
+// 2026-12-30 M2: reference category dictionary. Seeded idempotently; not business data.
+model WishCategory {
+  key       String   @id
+  label     String
+  sortOrder Int      @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  wishes    Wish[]
+
+  @@map("wish_categories")
+}
+
+model Wish {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  publicRef           String              @unique @map("public_ref")
+  slug                String              @unique
+  title               String
+  problemStatement    String              @map("problem_statement")
+  targetUser          String              @map("target_user")
+  usageScenario       String              @map("usage_scenario")
+  occurrenceFrequency String              @map("occurrence_frequency")
+  currentSolution     String              @map("current_solution")
+  expectedOutcome     String?             @map("expected_outcome")
+  impactDescription   String?             @map("impact_description")
+  categoryKey         String?             @map("category_key")
+  tags                String[]            @default([])
+  visibility          String              @default("private")
+  status              String              @default("submitted")
+  ownerUserId         String              @map("owner_user_id") @db.Uuid
+  workspaceId         String?             @map("workspace_id") @db.Uuid
+  sourceType          String              @default("direct") @map("source_type")
+  publicConsentAt     DateTime?           @map("public_consent_at") @db.Timestamptz(6)
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  archivedAt          DateTime?           @map("archived_at") @db.Timestamptz(6)
+  category            WishCategory?       @relation(fields: [categoryKey], references: [key], onDelete: Restrict)
+  owner               AppUser             @relation("WishOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  workspace           Workspace?          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  statusHistory       WishStatusHistory[]
+  idempotencyKeys     IdempotencyKey[]
+
+  @@index([ownerUserId, createdAt(sort: Desc)])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("wishes")
+}
+
+model WishStatusHistory {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  wishId            String   @map("wish_id") @db.Uuid
+  fromStatus        String?  @map("from_status")
+  toStatus          String   @map("to_status")
+  actorUserId       String?  @map("actor_user_id") @db.Uuid
+  reason            String?
+  exceptionApproved Boolean  @default(false) @map("exception_approved")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  wish              Wish     @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  actor             AppUser? @relation("WishStatusHistoryActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([wishId, createdAt(sort: Desc)])
+  @@map("wish_status_history")
+}
+
+model IdempotencyKey {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  scope       String
+  keyHash     String   @map("key_hash")
+  requestHash String   @map("request_hash")
+  wishId      String   @map("wish_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       AppUser  @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  wish        Wish     @relation(fields: [wishId], references: [id], onDelete: Cascade)
+
+  @@unique([actorUserId, scope, keyHash])
+  @@index([createdAt])
+  @@map("idempotency_keys")
 }

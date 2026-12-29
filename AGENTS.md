@@ -5,14 +5,15 @@ Wish-to-Ship is a milestone-driven product. Before editing, read:
 1. `HANDOFF.md` — current machine state, Windows setup, hard guardrails.
 2. `docs/IMPLEMENTATION_STATUS.md` — verified checkpoint and remaining work.
 3. `docs/IMPLEMENTATION_PLAN.md` — accepted plan, known doc conflicts (C-01–C-14), dependency rules.
-4. `docs/adr/0001-accepted-plan-decisions.md` — already accepted product decisions.
+4. `docs/adr/0001-accepted-plan-decisions.md` (plus `docs/adr/0003-m1-identity-workspace-implementation.md` and `docs/adr/0004-m2-wish-market-and-consent.md` for implemented M1/M2 boundaries) — already accepted product decisions.
 5. The source requirements in `docs/PRD.md`, `docs/TECHNICAL_DESIGN.md`, `db/schema.sql`, `api/openapi.yaml`, `docs/AGENT_TASKS.md`, `docs/ACCEPTANCE_TESTS.md`, `docs/UI_DESIGN.md`.
 
 ## State
 
-- Current checkpoint: **M1 only**. M0 and M1 local checks passed; container runtime was not verified because Docker daemon is unavailable. This Windows machine uses native PostgreSQL 17.
-- **M1（认证、工作区、成员/角色、邀请、审计与私有隔离）已实现；M2–M6 未实现。** Do not treat planned files, the reference schema, future milestone pages, or the draft OpenAPI as existing capability beyond M1.
-- Unless the user has explicitly authorized the next milestone in this session, inspect the repository, verify the environment, report, and wait. Do not jump from "continue" to M2–M6.
+- Current checkpoint: **M2 only (公开需求市场与需求录入)**. M0, M1 and M2 local checks passed (formatter/lint 0 warnings/typecheck, unit 12 files / 66 tests, real-PostgreSQL integration 8 files / 30 tests, clean and no-`.env` `build`, Chromium E2E 11 tests via `E2E_PORT=3100`, fresh DB `migrate deploy` + `seed` ×2); container runtime was not verified because Docker daemon is unavailable (only `docker compose config --quiet` passed), real Resend delivery is unverified, and M2 was committed locally only (not pushed to `origin/main`, so GitHub Actions has not run for M2). This Windows machine uses native PostgreSQL 17.
+- **M0–M2（工程底座、认证/工作区/成员/角色/邀请/审计、公开需求市场与搜索筛选/录入编辑/显式公开同意/专用归档/状态历史/幂等与创建限流）已实现；M3–M6 未实现。** Do not treat planned files, the reference schema, future milestone pages (`/validated`, `/build-opportunities`, `/shipped`), or draft OpenAPI paths (`/wishes/{wishId}/evidence`, `/transition`, `/assessment`, `/briefs`, builds, deliveries, etc.) as existing capability beyond M2. AT-001 is only partially met (evidence summary deferred to M3).
+- Unless the user has explicitly authorized the next milestone (M3) in this session, inspect the repository, verify the environment, report, and wait. Do not jump from "continue" to M3–M6. Before M3 coding starts, C-02 must be resolved by revising AT-008 to `submitted → triage → validating` and M3 contracts frozen.
+- Never `git push`, restart services, or stop unrelated local processes without explicit user confirmation.
 
 ## Non-negotiable rules
 

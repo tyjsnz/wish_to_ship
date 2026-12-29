@@ -94,6 +94,29 @@ export class IntegrationFixture {
     const workspaceIds = [
       ...new Set([...this.workspaceIds, ...ownedWorkspaceIds]),
     ];
+    // 2026-12-30 M2: wishes.owner_user_id and audit_logs.actor_user_id are RESTRICT,
+    // so delete wishes/audit rows for test actors (including cross-workspace wishes)
+    // before deleting workspaces and users. Cascades clean history/idempotency rows.
+    if (appUserIds.length > 0 || workspaceIds.length > 0) {
+      const wishScope = {
+        OR: [
+          ...(appUserIds.length > 0
+            ? [
+                { ownerUserId: { in: appUserIds } },
+                {
+                  idempotencyKeys: {
+                    some: { actorUserId: { in: appUserIds } },
+                  },
+                },
+              ]
+            : []),
+          ...(workspaceIds.length > 0
+            ? [{ workspaceId: { in: workspaceIds } }]
+            : []),
+        ],
+      };
+      await prisma.wish.deleteMany({ where: wishScope });
+    }
     if (workspaceIds.length > 0) {
       await prisma.auditLog.deleteMany({
         where: { workspaceId: { in: workspaceIds } },
@@ -103,6 +126,9 @@ export class IntegrationFixture {
       });
     }
     if (appUserIds.length > 0) {
+      await prisma.wishStatusHistory.deleteMany({
+        where: { actorUserId: { in: appUserIds } },
+      });
       await prisma.auditLog.deleteMany({
         where: { actorUserId: { in: appUserIds } },
       });

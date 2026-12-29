@@ -55,7 +55,11 @@ export async function readApiResponse<T>(response: Response): Promise<T> {
 
 export async function apiRequest<T>(
   url: string,
-  options: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown },
+  options: {
+    method: "GET" | "POST" | "PATCH" | "DELETE";
+    body?: unknown;
+    headers?: Record<string, string>; // 2026-12-30 M2: e.g. Idempotency-Key
+  },
 ): Promise<T> {
   const response = await fetch(url, {
     method: options.method,
@@ -65,6 +69,7 @@ export async function apiRequest<T>(
       ...(options.method === "GET"
         ? {}
         : { "Content-Type": "application/json" }),
+      ...options.headers,
     },
     ...(options.method === "GET"
       ? {}

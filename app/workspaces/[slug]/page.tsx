@@ -7,6 +7,7 @@ import {
   EyeOff,
   FileText,
   FlaskConical,
+  MessageSquarePlus,
   Rocket,
   ShieldCheck,
   Users,
@@ -22,6 +23,7 @@ import {
 } from "@/modules/access/policy";
 import { getActor } from "@/modules/auth/actor";
 import { getWorkspaceOverview } from "@/modules/workspace/application/workspace-service";
+import { countActiveWorkspaceWishes } from "@/modules/wish/application/wish-queries";
 
 export const metadata: Metadata = {
   title: "工作区概览",
@@ -52,12 +54,17 @@ export default async function WorkspaceOverviewPage({
   }
 
   const managesInvitations = canViewInvitations(workspace.role);
+  // 2026-12-30 M2: real non-archived wish count scoped to this workspace and member.
+  const activeWishCount = await countActiveWorkspaceWishes(
+    workspace.id,
+    actor.id,
+  );
   const futureModules = [
     {
-      title: "需求与证据",
-      milestone: "M2–M3",
+      title: "证据与验证",
+      milestone: "M3",
       description:
-        "结构化需求、公开/私有可见性、证据类型与人工验证会在后续里程碑接入。",
+        "需求录入已开放；证据类型（样本、访谈、试用意愿等）、公开证据摘要与人工分诊验证将在 M3 接入。",
       icon: FlaskConical,
     },
     {
@@ -105,14 +112,22 @@ export default async function WorkspaceOverviewPage({
               "这个工作区还没有填写简介。你可以先从成员与角色开始，后续里程碑再接入需求验证。"}
           </p>
         </div>
-        <Link
-          href={`/workspaces/${workspace.slug}/members`}
-          className={`${buttonVariants({ variant: "secondary" })} shrink-0`}
-        >
-          <Users aria-hidden="true" size={17} />
-          查看成员
-          <ArrowRight aria-hidden="true" size={16} />
-        </Link>
+        <div className="flex shrink-0 flex-wrap gap-3">
+          <Link
+            href={`/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`}
+            className={`${buttonVariants({ variant: "secondary" })} shrink-0`}
+          >
+            工作区需求
+            <ArrowRight aria-hidden="true" size={16} />
+          </Link>
+          <Link
+            href={`/workspaces/${workspace.slug}/members`}
+            className={`${buttonVariants({ variant: "secondary" })} shrink-0`}
+          >
+            <Users aria-hidden="true" size={17} />
+            查看成员
+          </Link>
+        </div>
       </div>
 
       <section
@@ -161,20 +176,50 @@ export default async function WorkspaceOverviewPage({
             </p>
           </div>
         ) : null}
+        <div className="rounded-[20px] border border-line bg-white p-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-muted">未归档需求</p>
+            <MessageSquarePlus
+              aria-hidden="true"
+              size={19}
+              className="text-green"
+            />
+          </div>
+          <p className="mt-4 font-mono text-4xl font-bold tracking-tight">
+            {activeWishCount}
+          </p>
+          <p className="mt-2 text-xs leading-5 text-muted">
+            来自数据库中属于本工作区且未归档的真实需求（含公开与私有）。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
+            <Link
+              href={`/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`}
+              className="text-green hover:underline"
+            >
+              查看工作区需求
+            </Link>
+            <Link
+              href={`/submit?workspaceSlug=${encodeURIComponent(workspace.slug)}`}
+              className="text-green hover:underline"
+            >
+              提交工作区需求
+            </Link>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="next-modules-title" className="mt-10">
         <p className="text-xs font-semibold tracking-[0.15em] text-green">
-          M1 BOUNDARY
+          M3–M5 BOUNDARY
         </p>
         <h2
           id="next-modules-title"
           className="mt-2 text-2xl font-bold tracking-[-0.025em]"
         >
-          这个里程碑先做好身份、工作区与权限
+          需求录入已开放，验证与建造按里程碑推进
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          当前页面只展示真实的成员关系与角色能力。下面这些模块尚未开放，所以使用不可操作的说明卡片。
+          当前页面只展示真实的成员关系、角色能力与需求计数。下面这些后续模块尚未开放，所以使用不可操作的说明卡片。
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-3">
           {futureModules.map((module) => {

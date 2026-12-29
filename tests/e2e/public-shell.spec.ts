@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public foundation shell", () => {
-  test("renders the M1 public shell without fabricated market data", async ({
+  test("renders the M2 public shell without fabricated market data", async ({
     page,
   }) => {
     const response = await page.goto("/");
@@ -11,7 +11,7 @@ test.describe("public foundation shell", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "从真实问题开始建造",
     );
-    await expect(page.getByText("M1 · 身份与工作区").first()).toBeVisible();
+    await expect(page.getByText("M2 · 公开需求市场").first()).toBeVisible();
     await expect(page.getByText("公开问题", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("navigation", { name: "页面导航" }),
@@ -56,6 +56,9 @@ test.describe("public foundation shell", () => {
     await expect(
       page.getByRole("navigation", { name: "页面导航" }),
     ).toBeHidden();
+    await expect(
+      page.getByRole("navigation", { name: "移动端导航" }),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,

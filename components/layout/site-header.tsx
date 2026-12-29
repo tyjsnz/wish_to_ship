@@ -15,6 +15,14 @@ const publicLinks = [
 ] as const;
 
 export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
+  const mobileLinks: ReadonlyArray<{ href: string; label: string }> = actor
+    ? [
+        ...publicLinks,
+        { href: "/wishes", label: "我的需求" },
+        { href: "/workspaces", label: "我的工作区" },
+      ]
+    : publicLinks;
+
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex h-[72px] max-w-[1220px] items-center justify-between gap-3 px-4 sm:px-7">
@@ -52,6 +60,14 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               {link.label}
             </Link>
           ))}
+          {actor ? (
+            <Link
+              href="/wishes"
+              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+            >
+              我的需求
+            </Link>
+          ) : null}
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -63,7 +79,7 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               >
                 我的工作区
               </Link>
-              <span className="hidden max-w-32 truncate text-sm font-semibold text-muted lg:inline">
+              <span className="hidden max-w-32 truncate text-sm font-semibold text-muted xl:inline">
                 {actor.displayName}
               </span>
               <SignOutButton compact label="退出" />
@@ -80,10 +96,27 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M1 · 身份与工作区
+            M2 · 公开需求市场
           </Badge>
         </div>
       </div>
+
+      <nav
+        aria-label="移动端导航"
+        className="overflow-x-auto border-t border-line bg-white/95 lg:hidden"
+      >
+        <div className="flex min-w-max items-center gap-1 px-3 sm:px-5">
+          {mobileLinks.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="flex min-h-11 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold whitespace-nowrap text-muted hover:bg-green-soft hover:text-green"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      </nav>
     </header>
   );
 }

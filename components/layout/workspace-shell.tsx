@@ -26,7 +26,7 @@ export function WorkspaceShell({
   actor: Actor;
   workspace: { slug: string; name: string };
   currentRole: WorkspaceRole;
-  active: "overview" | "members";
+  active: "overview" | "members" | "wishes";
   children: ReactNode;
 }) {
   return (
@@ -96,17 +96,25 @@ export function WorkspaceShell({
             >
               成员
             </Link>
-            {["需求 · M2", "验证 · M3", "Brief · M4", "建造 · M5"].map(
-              (label) => (
-                <span
-                  key={label}
-                  aria-disabled="true"
-                  className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-sm font-medium text-muted/55"
-                >
-                  {label}
-                </span>
-              ),
-            )}
+            <Link
+              href={`/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`}
+              aria-current={active === "wishes" ? "page" : undefined}
+              className={cn(
+                "flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-semibold transition-colors",
+                active === "wishes" ? activeLinkClass : idleLinkClass,
+              )}
+            >
+              需求
+            </Link>
+            {["验证 · M3", "Brief · M4", "建造 · M5"].map((label) => (
+              <span
+                key={label}
+                aria-disabled="true"
+                className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-sm font-medium text-muted/55"
+              >
+                {label}
+              </span>
+            ))}
           </nav>
         </div>
       </header>

@@ -1,0 +1,79 @@
+[2026-12-30] M2：公开需求市场与需求录入
+修改的部分:
+  - AGENTS.md: 状态检查点更新为 M2（本地通过、M3–M6 未实现、C-02 留待 M3 前），补充 ADR-0003/0004 阅读入口与禁止未授权 push/停服规则
+  - README.md: 当前能力说明更新为 M0–M2，补 ADR-0004 链接、M2 功能清单、目录边界与 M3–M6 非目标说明
+  - HANDOFF.md: 交接状态更新为 M2 完成（仅本地提交、未 push），补 M2 代码地图、Windows 测试/清理排障经验与 M3 前置裁决边界
+  - docs/IMPLEMENTATION_STATUS.md: 重写为 M2 实测检查点（文件/迁移/测试/验收/安全/环境偏差/风险/下一步），保留 M1/M0 历史记录并标注 M2 远端 CI 未运行、AT-001 部分通过、C-02 开放
+  - docs/IMPLEMENTATION_PLAN.md: 顶部状态与下一步更新为 M2 已完成/M3 未开始，补 C-01～C-14 裁决状态速查（C-01/C-07/C-13 及 C-12/C-04 的 M2 部分已落地，C-02 保持开放）
+  - docs/adr/0004-m2-wish-market-and-consent.md: 新建 M2 裁决 ADR 并核对收口细节（公开谓词白名单、11/17 公共 DTO 与 26 字段私有 DTO、401 精确路由范围、空串归一化与审计/错误码）
+  - api/openapi.yaml: 冻结 M2 7 个路径（9 个操作）的查询/请求/响应 schema（11/17/26 字段 allowlist、分页、排序、Idempotency-Key、400/401/403/404/409/429 与 Retry-After），去除私有 DTO allOf 继承，info.description 标明 M3–M5 草案未实现
+  - db/schema.sql: 参考 SQL 同步 pg_trgm、wish_categories、wishes（C-01/C-07/长度/slug/public_ref CHECK）、wish_status_history 约束与 idempotency_keys 及索引
+  - prisma/schema.prisma: 新增 WishCategory、Wish、WishStatusHistory、IdempotencyKey 模型与关联关系
+  - prisma/migrations/20261230000000_m2_wishes/migration.sql: 新建 M2 迁移（pg_trgm、4 张新表、外键、CHECK 与部分/GIN/trigram 索引）
+  - prisma/seed.ts: 改为仅幂等 upsert 10 个参考需求类别，不插入用户/工作区/Wish 等业务行
+  - modules/wish/constants.ts: 新建 Wish 状态/公开状态白名单、排序白名单、标签/长度上限与 10 类别字典常量
+  - modules/wish/errors.ts: 新建 Wish 领域 AppError 工厂（WISH_NOT_FOUND、WISH_ACTION_FORBIDDEN、PUBLIC_CONSENT_REQUIRED、IDEMPOTENCY_*、RATE_LIMITED 等）
+  - modules/wish/validation.ts: 新建 strict 创建/PATCH/可见性/归档/query/Idempotency-Key 校验与标签小写去重、当前解决办法必填规则，原生 GET 的 status/visibility/sort 空串归一化（拒绝公开 status=archived/draft）
+  - modules/wish/dto.ts: 新建显式 11 字段 PublicWishSummary、17 字段 PublicWishDetail、26 字段 WishPrivateDetail（含 permissions）映射与摘要/canonical JSON 哈希工具
+  - modules/wish/application/policy.ts: 新建纯函数权限/状态/公开可发现性策略（个人/工作区成员/管理角色、平台 Moderator 不越权、仅 submitted 可归档）
+  - modules/wish/application/access.ts: 新建工作区成员角色查询与事务内 Wish 授权读取/行锁（不可见/非成员统一 404）
+  - modules/wish/application/wish-queries.ts: 新建公开 SQL 查询（强制公开未归档状态白名单、分词转义 ILIKE、tags @>、类别/状态筛选、静态排序映射、同事务 total/items）与私有授权列表/详情/历史/计数/类别查询
+  - modules/wish/application/wish-service.ts: 新建创建（actor 行锁内限流 20 次/小时 + Idempotency-Key 哈希重放/冲突 + 初始 submitted 历史与审计）、strict 内容更新（仅写 changedFields 键名审计）、显式可见性切换（同意时间戳严格递增/转私有清空/同值无审计）、专用归档（submitted→archived、重复/并发 409）
+  - modules/audit/audit.ts: AuditEntityType 联合类型增加 "wish"
+  - lib/http/errors.ts: AppError 增加可选 headers 字段以透传安全响应头（如 Retry-After）
+  - lib/http/route.ts: withApiHandler 错误响应合并透传 AppError.headers 并保持 cache-control: no-store
+  - lib/http/validation.ts: validationError 将 Zod unrecognized_keys 映射为具体未知字段名的 details.fields 错误
+  - lib/http/client.ts: apiRequest 支持调用方传入额外 headers（用于 Idempotency-Key）
+  - app/api/v1/public/wish-categories/route.ts: 新建公开启用类别列表接口（GET）
+  - app/api/v1/public/wishes/route.ts: 新建公开需求分页列表接口（GET，匿名可访问）
+  - app/api/v1/public/wishes/[slug]/route.ts: 新建公开需求详情接口（GET，私有/归档/不存在统一 404）
+  - app/api/v1/wishes/route.ts: 新建我的需求分页列表（GET）与创建需求（POST，支持 Idempotency-Key）接口
+  - app/api/v1/wishes/[wishId]/route.ts: 新建私有需求详情（GET）与内容编辑（PATCH，strict）接口
+  - app/api/v1/wishes/[wishId]/visibility/route.ts: 新建显式可见性切换接口（POST，公开须 confirmPublicConsent=true）
+  - app/api/v1/wishes/[wishId]/archive/route.ts: 新建专用归档接口（POST，仅 submitted→archived）
+  - app/page.tsx: 首页改为查询并展示真实最新 3 条公开需求与真实总数/诚实空态（force-dynamic），保留品牌与闭环说明锚点
+  - app/discover/page.tsx: 实现匿名 Discover 公开列表、原生 GET 筛选表单（关键词/类别/公开状态/精确标签/排序/分页）、非法参数提示与诚实空态（force-dynamic）
+  - app/wishes/[slug]/page.tsx: 实现匿名公开需求详情页，共用 toPublicWishDetail 与 PublicWishContentView，不可见统一通用 notFound 与 noindex metadata
+  - app/submit/page.tsx: 实现登录后提交需求页（callbackUrl 登录跳转、非成员 workspaceSlug 404、WishForm 创建模式）
+  - app/wishes/page.tsx: 新建“我的需求”列表页（登录、noindex/nofollow、个人+当前成员工作区范围、筛选与分页、按 workspaceSlug 使用 WorkspaceShell）
+  - app/wishes/edit/[wishId]/page.tsx: 新建私有详情/管理页（noindex/nofollow、创建成功提示、状态历史、按服务端 permissions 渲染编辑/可见性/归档或只读视图，归档后不显示成员只读提示）
+  - app/workspaces/[slug]/page.tsx: 工作区 Overview 增加真实未归档需求计数卡片与需求入口，后续阶段边界文案更新为 M3–M5
+  - components/layout/site-header.tsx: 徽标改为 M2 · 公开需求市场，桌面登录态增加“我的需求”，新增窄屏可见的移动端导航
+  - components/layout/workspace-shell.tsx: active 支持 "wishes" 与真实“需求”链接（aria-current），后续占位收敛为验证/Brief/建造
+  - components/wish/status-pill.tsx: 新建需求状态中文徽标组件
+  - components/wish/wish-card.tsx: 新建公开需求卡 WishCard、私有需求卡 PrivateWishCard 与标签列表 WishTagList
+  - components/wish/public-wish-content-view.tsx: 新建公开预览与公开详情共用的展示组件（支持 headingLevel h1/h2）
+  - components/wish/privacy-notice.tsx: 新建可见性隐私提示组件（明确个人/工作区成员与公开后果）
+  - components/wish/wish-form.tsx: 新建创建/编辑需求表单（默认私有、实时预览与隐私提示、字段级 aria-invalid/错误 id 关联与 role=alert、创建幂等 key useRef 跨重试复用、编辑仅提交变更字段、单一原生 form 无嵌套）
+  - components/wish/visibility-actions.tsx: 新建详情页可见性设置 region（转公开强制重新勾选同意、公开→私有确认、使用原生请求与错误提示）
+  - components/wish/archive-wish-button.tsx: 新建归档需求 region（两段式内联确认替代 window.confirm、可选归档原因、处理 409 状态冲突）
+  - tests/support/integration-fixtures.ts: 扩展集成测试夹具支持创建测试用户/工作区/Wish 及按依赖顺序清理 M2 数据
+  - tests/unit/wish-policy.test.ts: 新建纯权限与归档/公开谓词策略单测（5 例）
+  - tests/unit/wish-dto.test.ts: 新建 11/17/26 DTO 精确键集合与脱敏、摘要、canonical 哈希、Retry-After 透传单测（6 例）
+  - tests/unit/wish-validation.test.ts: 新建字段边界、strict 拒绝服务器字段、标签、公开同意、查询白名单、空串归一化、幂等头与 ILIKE 转义单测（10 例）
+  - tests/integration/wish-lifecycle.test.ts: 新建真实 PG 集成测试覆盖创建历史/审计、CHECK 直插拒绝、显式同意/重新公开/转私有清空、并发与重复归档、幂等重放/冲突/哈希存储、限流 429 与重放豁免、工作区审计范围（7 例）
+  - tests/integration/wish-access.test.ts: 新建真实 PG 权限矩阵集成测试（个人/工作区角色/退出成员/平台 Moderator 边界、私有列表过滤、非 UUID/不存在统一 404，3 例）
+  - tests/integration/wish-search-api.test.ts: 新建 HTTP 层公开 DTO/类别、逐字节一致 404、中文搜索/转义/筛选/排序/分页一致、鉴权/CSRF/strict PATCH/幂等头/错误包络集成测试（4 例）
+  - tests/e2e/m2-wishes.spec.ts: 新建 4 个串行 Chromium E2E 用例（公开浏览与中文搜索/筛选/17 字段 DTO、跨工作区隔离与成员只读/Owner 管理、可访问校验/实时预览/显式同意与重新公开/归档、390px 移动导航与无横向溢出）及 afterAll 测试数据清理
+  - tests/e2e/public-shell.spec.ts: 公共壳断言更新为 M2 Badge 并新增移动端导航可见性断言
+  - CHANGES.log: 新建开发日志文件并记录本条 M2 开发日志
+完成的内容:
+  - 按顺序完成 M0→M1→M2 数据层（wish_categories、wishes、wish_status_history、idempotency_keys、pg_trgm 与 CHECK/索引）与只含 10 个参考类别的幂等 seed；参考 db/schema.sql、api/openapi.yaml 与 ADR-0004 同步定稿。
+  - 实现公开需求列表/详情（首页、/discover、/wishes/[slug] 及对应公开 API）与中文分词 AND ILIKE 搜索、类别/公开状态白名单/精确标签筛选、排序白名单与一致分页；公共 SQL 强制公开+未归档+非 draft 状态白名单，公共 DTO 精确 11/17 字段且不含 PII 或虚构证据计数。
+  - 实现登录创建（默认私有、初始 submitted、同事务初始历史与审计）、strict 内容编辑、显式公开同意与可见性切换（私有→公开及重新公开须 confirmPublicConsent=true 且写新同意时间戳，公开→私有清空时间戳；PATCH 拒绝 visibility/status 等字段）、授权角色专用归档（仅 submitted→archived，重复/并发 409，历史与审计保留，不物理删除）以及完整权限矩阵与不可区分 404（已公开可见无权管理 403）。
+  - 实现 Idempotency-Key 持久化幂等（仅 SHA-256、重放 200 不占限流、不同负载 409）与创建 20 次/小时限流（429 + Retry-After），审计与日志不记录需求私有正文或原始幂等键。
+  - 完成首页/Discover/公开详情/提交/我的需求/私有管理页面、可访问字段错误与两段式归档确认、桌面与移动端真实导航、工作区 Overview 真实未归档需求计数；保留 /validated、/build-opportunities、/shipped 诚实占位与 M3–M6 未实现边界，未调用 AI、未引入 Redis/支付/自动合并。
+  - 本地完成 Conventional Commit 提交（不执行 git push，停在 M3 之前）；C-02（AT-008 直跳 validating）保持开放并明确列为 M3 开工前置裁决，AT-001 因证据摘要属 M3 记为部分通过。
+验证方式:
+  - 格式化/静态检查：pnpm format 后执行 pnpm verify 退出码 0（prettier --check 通过、eslint --max-warnings=0 零 warning 通过、tsc --noEmit strict + noUncheckedIndexedAccess 通过）。docs/**、api/openapi.yaml、db/schema.sql 按 .prettierignore 忽略，已人工核对格式。
+  - 单元测试：pnpm test:unit（含于 pnpm verify）通过，12 个测试文件 66 个用例全过（新增 wish-policy 5、wish-dto 6、wish-validation 10，含原生 GET status/visibility/sort 空串归一化且仍拒绝 status=archived/draft 的回归测试）。
+  - 真实 PostgreSQL 集成测试：pnpm test:integration（含于 pnpm verify）连本机原生 PostgreSQL 17.12 通过，8 个测试文件 30 个用例全过（M1 回归 16 + M2 新增 14）。
+  - 生产构建：安全清理 .next（先 cmd /c rmdir ReparsePoint 子项）后 pnpm build 退出码 0（所有 App Router 页面为 ƒ (Dynamic)）；无 .env 构建（Move-Item .env 临时改名并在 try/finally 恢复）退出码 0，恢复后确认 .env 存在且备份文件已移回，随后再次干净 pnpm build 退出码 0。
+  - 端到端测试：在上述干净构建产物上执行 E2E_PORT=3100 pnpm test:e2e，退出码 0，11 个 Chromium 用例全部通过（21.7s；含 M1 全流程回归与 M2 4 个串行用例）；测试后 3100 端口无监听残留，3000（Gitea）与 3001（其他项目 Vite）未触碰。
+  - Fresh 迁移与 seed 幂等：在全新空临时库 wishship_m2_fresh_my91etkp 执行 prisma migrate deploy 成功、prisma db seed 连续两次成功；SQL 实测 auth_users=0、app_users=0、workspaces=0、wishes=0、wish_status_history=0、audit_logs=0、wish_categories=10、pg_trgm 已启用；临时库已 DROP 删除。主库 wishship 在最终全量 E2E 后实测 auth_users/app_users/workspaces/wishes/idempotency_keys/audit_logs 均为 0（仅 wish_categories=10），早期失败轮次残留的 @example.test 测试数据已按邮箱后缀事务清理。
+  - 容器配置静态检查：docker compose config --quiet 退出码 0（仅配置语法/环境插值通过）。
+  - OpenAPI 语法解析：Python yaml.safe_load 解析 api/openapi.yaml 成功（26 个 path 键、34 个 schemas；PublicWishSummary 11 字段、PublicWishDetail 17 字段、WishPrivateDetail 26 字段无 allOf，均 additionalProperties: false）。
+  - Docker 容器运行时（docker build / docker compose up / 容器内迁移与 health / 邮件卷）：未验证（本机 Docker daemon 不可用）。
+  - 真实 Resend 邮件投递（真实 API Key 发信/退信）：未验证（无生产 API Key，本地与 E2E 使用 EMAIL_PROVIDER=file 捕获到 .tmp/mail）。
+  - M2 GitHub Actions 远端 CI：未验证（按要求只做本地提交、未 git push）。
+  - AT-001 全条 / AT-007～AT-020 / M3–M6 业务验收：未验证（未实现或部分子项如 AT-001 证据摘要延至 M3，C-02/AT-008 冲突留待 M3 开工前裁决）。

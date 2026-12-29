@@ -1,7 +1,7 @@
 import type { Prisma } from "@/lib/generated/prisma/client";
 
 export type AuditEntityType =
-  "workspace" | "workspace_membership" | "workspace_invitation";
+  "workspace" | "workspace_membership" | "workspace_invitation" | "wish"; // 2026-12-30 M2
 
 export interface AuditEvent {
   actorUserId: string | null;

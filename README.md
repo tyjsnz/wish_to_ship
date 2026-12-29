@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前是 **M1：身份、工作区与权限**。邮箱魔法链接登录、私有工作区、成员/角色、邀请与服务端审计已经实现。Wish、Evidence、Brief、Build、Delivery 与 AI 尚未实现，不能把原型或后续计划当作已有能力。
+> 当前已完成 **M0 工程底座、M1 身份/工作区/权限与 M2 公开需求市场/需求录入**（本地关口全部通过）。真实公开列表与详情、中文搜索/类别/标签/状态/排序/分页、登录创建与编辑 Wish、显式公开同意与可见性切换、授权归档、状态历史/事务审计、幂等键与创建限流已经实现。Evidence、分诊/状态流转、五维评估、Brief、Build、Delivery、试用反馈 `adopted`、支付与 AI 尚未实现（`/validated`、`/build-opportunities`、`/shipped` 仍是诚实占位页）。M2 仅本地提交、未推送远端；Docker 运行时与真实 Resend 投递仍未验证。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -20,6 +20,7 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 - [已确认的计划口径](docs/adr/0001-accepted-plan-decisions.md)
 - [M0 工程基线与变更计划](docs/adr/0002-m0-engineering-baseline.md)
 - [M1 身份、工作区与权限实现裁决](docs/adr/0003-m1-identity-workspace-implementation.md)
+- [M2 需求市场、公开同意与中文搜索裁决](docs/adr/0004-m2-wish-market-and-consent.md)
 - [跨机器交接手册（Windows + DeepSeek Harness）](HANDOFF.md)
 - [仓库 Agent 约束](AGENTS.md)
 
@@ -68,7 +69,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-打开 <http://localhost:3000>。Compose 会启动 PostgreSQL、应用迁移与幂等 seed，再启动 Web；本地邮件捕获写入 `mail_capture` 卷，可在容器内 `/app/.tmp/mail` 查看。M1 的容器运行时和真实邮件投递没有在本项目执行，不能据此声称生产部署已验收。
+打开 <http://localhost:3000>。Compose 会启动 PostgreSQL、应用迁移与幂等 seed（含 10 个需求类别字典），再启动 Web；本地邮件捕获写入 `mail_capture` 卷，可在容器内 `/app/.tmp/mail` 查看。M1、M2 的容器运行时和真实邮件投递都没有在本项目执行，不能据此声称生产部署已验收。
 
 停止服务：`docker compose down`。需要清空本地数据库卷时使用 `docker compose down -v`。
 
@@ -126,7 +127,7 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 - `EMAIL_CAPTURE_DIR`：本地捕获目录，默认 `.tmp/mail`。
 - `EMAIL_PROVIDER_API_KEY`、`EMAIL_FROM`：Resend 适配器使用的密钥与发件人；真实密钥只在部署环境设置。
 - `ALLOW_LOCAL_EMAIL_CAPTURE`：仅 Playwright 本地测试服务在 production 模式下允许 `file` 的显式保护值；正常生产不得启用。
-- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M1 不调用 AI Provider 或对象存储。
+- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M2 均不调用 AI Provider 或对象存储。
 - `NEXT_OUTPUT=standalone`：仅容器构建使用，`Dockerfile` 已设置。
 
 `lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。Auth.js 配置懒初始化，构建阶段不需要数据库或运行时密钥。
@@ -136,11 +137,14 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 ```text
 app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
   api/auth/         Auth.js 认证路由
-  api/v1/           M1 工作区、成员、邀请 API
+  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*` API
   sign-in/          登录与检查邮箱
-  workspaces/       工作区列表、Overview、Members
+  workspaces/       工作区列表、Overview（含真实未归档需求计数）、Members
   invitations/      登录后接受邀请
-components/         可访问 UI、认证表单、成员管理客户端组件与页面壳
+  discover/         公开需求市场（搜索/类别/状态/标签/排序/分页）
+  submit/           登录提交需求（默认私有、公开预览与同意确认）
+  wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理
+components/         可访问 UI、认证表单、成员管理、需求卡片/公开视图/Wish 表单与可见性/归档组件及页面壳
 lib/auth/           Auth.js 配置
 lib/config/         环境校验
 lib/db/             数据库适配器、健康检查
@@ -149,7 +153,8 @@ lib/providers/email 邮件端口、本地捕获器与 Resend 适配器
 modules/auth/       Actor、身份映射、Token 工具
 modules/access/     工作区角色策略
 modules/workspace/  工作区/成员/邀请应用服务与校验
-modules/audit/      审计写入
+modules/wish/       Wish 常量、strict 校验、公共/私有 DTO、权限策略、查询与创建/编辑/可见性/归档事务服务
+modules/audit/      审计写入（含 wish 实体类型）
 prisma/             schema、版本化迁移与 seed
 tests/              单元、真实数据库集成、Playwright E2E
 docs/               产品/工程/ADR/实施状态
@@ -165,10 +170,21 @@ docs/               产品/工程/ADR/实施状态
 - 成员变更、所有权转移、邀请生命周期与审计同事务；导航和页面只展示服务端授权查询结果或真实空态。
 - 单元、真实 PostgreSQL 集成与 Chromium E2E：权限、最后 Owner、并发转移、邀请过期/复用/不匹配、日志脱敏与完整魔法链接流程。
 
-**M1 不包含**：Wish 提交/搜索/详情、Evidence、评估、Brief、Build、Delivery、Feedback、通知、支付、AI 或复杂社交。这些仍按里程碑顺序等待后续验收。
+## M2 已提供
+
+- 公开需求市场：首页真实最新 3 条公开需求与真实总数/空态、`/discover` 中文关键词（分词 AND、ILIKE 通配符转义）与类别/公开状态/精确标签/排序（`newest`/`oldest`/`recently_updated`）/分页筛选；匿名 `/wishes/[slug]` 公开详情（`force-dynamic`）。
+- 严格的公共/私有 DTO 分离：公开列表摘要固定 11 字段、公开详情固定 17 字段，不含 `id`、owner/workspace 标识、邮箱/联系方式或虚构的证据计数；公开 SQL 强制 `visibility='public'`、未归档且状态属于公开白名单（排除 `draft`/`archived`）。
+- 登录用户创建与编辑 Wish（`/submit`、`/wishes`、`/wishes/edit/[wishId]`）：初始 `status='submitted'`；`currentSolution` 必填（可明确写“目前没有解决办法”）；strict `PATCH` 只改内容字段；私有页面全部 `noindex, nofollow`。
+- 显式公开同意：默认私有；公开创建或转公开必须 `confirmPublicConsent=true` 并记录当次 `publicConsentAt`；转私有立即清空；撤回后重新公开必须重新勾选并写入新的时间戳；预览与实际公开详情共用 `toPublicWishDetail` 和 `PublicWishContentView`。
+- 权限与隔离：个人 Wish 仅创建者可见/可管；工作区 Wish 当前有效成员只读、创建者（仍是成员）或工作区 Owner/Admin 管理；退出成员/非成员/跨工作区/不存在 ID 统一 404（响应除 `requestId` 外一致），可见但无权管理返回 403；平台 Moderator 不自动获得私有读取权。
+- 专用归档：`POST /api/v1/wishes/{wishId}/archive` 仅允许 `submitted → archived`（行锁重读、两段式 UI 确认、不可恢复），原子写 `archived_at`、`wish_status_history` 与 `audit_logs`，重复归档 409；不提供任意 `status` 修改接口或物理删除。
+- 幂等与反垃圾：`POST /api/v1/wishes` 支持可选 `Idempotency-Key`（库内只存 SHA-256），同键同负载重放 200 且不重复写数据、不耗限流额度，同键不同负载 409；单 actor 每小时创建 ≥20 次返回 429 并带 `Retry-After`。
+- 10 个参考类别字典由 `pnpm db:seed` 幂等 upsert（不插入任何用户、工作区或 Wish 演示数据）；`api/openapi.yaml` 已冻结上述 M2 契约，M3–M5 草案在说明中标注未实现。
+
+**M2 仍不包含（M3–M6）**：Evidence 与公开证据摘要（故 AT-001 的“证据摘要”子项延至 M3）、分诊与通用 `/transition`（含 `triage → validating`；AT-008 的 C-02 两步修订仍待 M3 开工前完成）、五维评估、审核后台、Brief、Build Opportunity/申请/项目、Delivery/审核、试用反馈/`adopted`、通知、支付、AI 或复杂社交。这些仍按里程碑顺序等待用户授权与验收。
 
 ## 贡献与安全
 
-- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。M1 工作区数据全部是私有的，公共壳不读取用户/工作区数据。
+- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到 11/17 字段白名单，私有详情/列表页设置 `noindex, nofollow`。
 - 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字；`.env`、`.tmp`、生成的 Prisma Client、`.next` 与测试报告均被忽略。
 - 每个里程碑完成时运行质量检查并更新 [实施状态](docs/IMPLEMENTATION_STATUS.md)；未通过的检查不能标为完成。

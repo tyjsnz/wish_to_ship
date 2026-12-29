@@ -68,6 +68,8 @@ export function withApiHandler<P extends RouteParams = RouteParams>(
         headers: {
           [REQUEST_ID_HEADER]: requestId,
           "cache-control": "no-store",
+          // 2026-12-30 M2: surface safe AppError headers such as Retry-After.
+          ...(error instanceof AppError ? error.headers : undefined),
         },
       });
     }

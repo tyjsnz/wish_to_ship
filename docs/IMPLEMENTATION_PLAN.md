@@ -1,11 +1,11 @@
 # Wish-to-Ship 实施理解与第一阶段计划
 
-- 状态：已确认；M0、M1 本地关口通过（容器路径待补验），M2 未开始
-- 版本：计划草案 v0.1
-- 日期：2026-12-21
-- 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系
+- 状态：已确认；M0、M1、M2 本地关口通过（容器路径待补验），M3 未开始
+- 版本：计划草案 v0.1（2026-12-30 同步 M2 验收与冲突裁决状态）
+- 日期：2026-12-21（最近更新 2026-12-30）
+- 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系（M2 已按 §6.2 依赖矩阵完成，见 ADR-0004 与 `docs/IMPLEMENTATION_STATUS.md`）
 
-> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0 与 M1 已完成并分别验收；M2–M6 尚未开始。按 M2 → M6 的顺序逐段实施，每一段单独验收并写实施状态。
+> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0、M1、M2 已完成本地验收；M3–M6 尚未开始。按 M3 → M6 的顺序逐段实施，每一段单独验收并写实施状态；M2 仅本地提交，未推送远端。
 
 ## 1. 需求理解
 
@@ -21,7 +21,7 @@ Wish-to-Ship 是“真实问题 → 证据验证 → 可解释的机会评估 �
 
 ### 1.2 业务规则基线
 
-1. **Wish 记录具体问题，不是一句产品创意。** 标题、问题描述、目标用户、发生场景、发生频率、当前解决办法、可见性和所属用户/工作区是 PRD 定义的业务必填项；其中“当前解决办法”目前存在文档冲突，见 C-01。
+1. **Wish 记录具体问题，不是一句产品创意。** 标题、问题描述、目标用户、发生场景、发生频率、当前解决办法、可见性和所属用户/工作区是 PRD 定义的业务必填项；“当前解决办法”必填冲突（C-01）已于 M2 按 ADR-0004 裁决落地（必填，允许明确填写“目前没有解决办法”）。
 2. **证据不是投票。** 证据分类型记录，包括样本提供意愿、访谈/试用意愿、工作流数据、付费意愿声明等。每条证据有来源、用户、同意范围、核验状态和时间。付费意愿不能被描述成已付款；MVP 禁止写入 `actual_payment`。
 3. **验证和评估必须可解释。** 不采用单一黑盒 Demand Score。五维评估的每个维度保留评级、理由和证据引用；“已验证”是人工确认的阶段，不是自动算出的成功概率。
 4. **Brief 是人工确认的建造合同。** 至少有背景/问题、目标用户、目标与成功定义、范围、非目标、场景、功能需求、验收标准、风险和开放问题。AI 只能起草，不能直接发布。
@@ -110,6 +110,13 @@ Wish-to-Ship 是“真实问题 → 证据验证 → 可解释的机会评估 �
 | C-12 | M1 起 | OpenAPI 仅为草案：没有 Brief 读取/编辑/发布/版本/Markdown、BuildProject 读取、交付审核响应、通知、成员角色修改、分诊申请列表等必需端点；`accept` 同时声明 `security: []` 和“认证后”；申请决定同时在路径和 body 重复传 `applicationId`；缺少排序、429 和多数成功响应 Schema；没有 Idempotency-Key 的持久化模型。 | 以每个里程碑的契约先行：先补该里程碑所需端点/Schema/错误响应和契约测试，再实现。删除重复的 body `applicationId`；接受邀请需要认证；错误结束码和授权语义统一。数据模型缺少的幂等记录、BuildProject 状态历史、测试者授权等只在对应里程碑做小迁移，不在 M0 一次性铺完。 |
 | C-13 | M2 | 没有正式类别种子或允许值，`category_key` 只是可空字符串；PRD 要求排序但 OpenAPI 无 `sort`；PostgreSQL `to_tsvector('simple', …)` 对无空格中文的召回能力不足；原型中的演示类别和数字不能当生产数据。 | M2 前确定有标签映射的最小类别表/种子；排序和筛选字段使用白名单，分页总数与过滤一致。用中文查询样例验证 tsvector/ILIKE，必要时在同一 PostgreSQL 上加 `pg_trgm` 或采用可测试的归一化搜索方案，不引入外部搜索集群。首页不得展示编造的库存量、用户数或付款记录。 |
 | C-14 | 发布前 | PRD 要求用户导出/删除数据，但没有删除/匿名化端点和保留期限；项目所有者已在 GitHub 初始提交提供 Apache-2.0 `LICENSE`（2026-12-21 交接时确认保留），但相关法律审查仍需进行；隐私政策、条款、内容审核和数据保留属于上线阻断项。 | 这些不阻塞 M0/M1 编码，但必须进入 M6 发布清单并在上线前由产品/法务裁决。在此之前不承诺尚未实现的删除 SLA，不替换现有 LICENSE，不收集超出 MVP 所需的个人数据。 |
+
+#### 裁决状态速查（2026-12-30 M2 收口更新）
+
+- **已在 M1 落地**：C-05（Auth.js 邮箱魔法链接 + `EmailProvider` 端口 + `auth_*` 表与 `app_users` 映射 + 邀请须登录且邮箱匹配、只存哈希，ADR-0003）；C-12 的 M1 部分（工作区/成员/邀请/所有权端点契约与统一错误包络）。
+- **已在 M2 落地并关闭 M2 范围**：C-01（`current_solution` NOT NULL 2–2000，表单/服务/DB CHECK/OpenAPI 同步）；C-07（可见性仅走专用 `POST .../visibility`，`confirmPublicConsent===true` 强制，私有→公开与重新公开写入新的 `publicConsentAt` 且重新公开严格递增，公开→私有清空，CHECK 强制双向一致，`PATCH` strict 拒绝 `visibility`，预览与公开详情共用 `toPublicWishDetail` + `PublicWishContentView`）；C-13（`wish_categories` 表 + 10 个类别幂等种子、`sort` 白名单、分页 `total`/`items` 同事务一致、`pg_trgm` GIN + 转义 `ILIKE` 中文分词 AND 实测召回，首页无编造数字）；C-12 的 M2 部分（M2 7 路径契约与成功/错误 Schema 冻结、`Idempotency-Key` 哈希表与重放/冲突/429 `Retry-After` 持久化落地、严格 DTO `additionalProperties: false`）。以上详见 ADR-0004。
+- **部分落地、剩余部分随所属里程碑继续**：C-04（M1 Owner/Admin/Member、最后 Owner 保护、显式所有权转移已落地；M2 Wish 内“个人仅创建者、工作区当前成员读、创建者或 Owner/Admin 管、退出成员 404、平台 Moderator 不自动获得私有读权”已落地并关闭 M2 部分；平台 Moderator 内容治理后台与 `build_ready` 例外批准权限留 M3）；C-12 的 M3–M6 部分（Brief 读写/发布/版本/Markdown、BuildProject 读取、交付审核、通知、分诊申请列表等仍未实现，继续在对应里程碑契约先行补齐）。
+- **保持开放、不得误标已解决**：**C-02 明确保持开放**——`docs/ACCEPTANCE_TESTS.md` 的 AT-008 仍写 `submitted` 直跳 `validating`，本轮刻意不改验收标准文件、也不提前做 `/transition`，必须在 **M3 开工前**由用户确认后把 AT-008 修订为 `submitted → triage → validating` 两步并补无权限断言。C-03 的版本化 `ReadinessPolicy` 细则与独立/高质量证据定义（M3 开工前确认 M3 部分，`build_ready` 完整判定 M4）、C-11（M3 证据/评估 Schema 与去重）、C-06（M4）、C-08（M4）、C-09/C-10（M5）、C-14（M6/上线前）均按原里程碑保持开放。
 
 ### 3.1 需要在开工前确认的最小决策集
 
@@ -227,7 +234,7 @@ components/ ← 页面提供的 view model；不直接访问数据库
 
 一个模块内部可以用 `domain/`、`application/`、`infrastructure/`、`dto.ts`、`index.ts` 分层。`index.ts` 是模块对其他模块暴露的最小接口；别的模块不能导入其 ORM 仓储或内部表对象。领域规则不依赖 Next.js、Prisma 或厂商 SDK。Route Handler 只做协议解析、认证上下文接入、调用用例和响应映射，不承载业务判断。
 
-## 5. 第一阶段实施计划（M0 → M1）
+## 5. 第一阶段实施计划（M0 → M1，均已完成；M2 也已完成）
 
 ### 5.1 第一阶段边界
 
@@ -273,6 +280,7 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 
 - M0 必须验证：全新环境从安装到启动、空库迁移、seed 重复执行、无泄漏的统一错误、公共壳 E2E 冒烟、生产构建。
 - M1 必须验证：邀请与成员变更、跨用户/跨工作区拒绝、最后 Owner 保护、公开页匿名访问、登录状态下的工作区操作、审计记录；补充 CSRF/会话和日志脱敏检查。
+- M2（2026-12-30 已执行并通过本地关口）：公开/私有 DTO 11/17/26 字段白名单、跨工作区与退出成员 404、公开显式同意与重新公开新同意时间戳/转私有清空、中文分词搜索/精确标签/类别/公开状态白名单/排序/分页一致性、strict PATCH 拒绝 `visibility`/`status`、专用归档与历史/审计、幂等重放/冲突与 429 `Retry-After`、移动端导航与可访问表单错误；含带/无 `.env` 构建、fresh 空库迁移 + seed×2 与 `E2E_PORT=3100` E2E。实际记录见 `docs/IMPLEMENTATION_STATUS.md`。
 - E2E 使用真实测试数据库和受控测试身份。测试辅助入口只能在测试配置启用，不能以“方便测试”为由在生产开放免认证入口。
 - P0 验收是最终关口；M1 只覆盖与成员/工作区有关的验收项。AT-021 可在 M1 通过；AT-002/003 需要 M2 的真实 Wish 数据后再通过，不能让 M1 用占位页面冒充。
 - 如果某项检查失败：修复并重跑受影响检查；无法修复则记录在状态的“未完成/风险”中，不勾选完成。所有实际结果照实记录，不写未运行的命令。
@@ -299,7 +307,7 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 |---|---|---|---|---|
 | M0 | 工程/数据库基础设施；仅建底座迁移，不落业务实体 | 健康检查；统一错误外壳 | 根布局、基础首页壳 | 决策确认、环境和迁移工具 |
 | M1 | auth、workspace、access、audit；`app_users`、工作区/成员/邀请、审计 | 认证路由；创建/查看工作区、邀请/接受、成员角色管理、工作区 overview | 登录、工作区 Overview/Members/Settings 壳、公共布局 | M0 基础、认证方案确认；数据库唯一/角色约束 |
-| M2 | wish + access/audit；`wishes`、`wish_status_history`、分类/标签支持 | 公共 Wish 列表/详情；登录用户创建/编辑；有限的服务端状态入口；搜索、筛选、分页 | Discover、公共详情、提交页、工作区 Wish 列表/详情 | M1 actor/策略；C-01/C-07 裁决；搜索与分类方案 |
+| M2（已完成） | wish + access/audit；`wishes`、`wish_status_history`、分类/标签支持 | 公共 Wish 列表/详情；登录用户创建/编辑；有限的服务端状态入口；搜索、筛选、分页 | Discover、公共详情、提交页、工作区 Wish 列表/详情 | M1 actor/策略；C-01/C-07 裁决；搜索与分类方案 |
 | M3 | evidence、validation、assessment + wish 状态服务 + moderation；`evidence`、`validation_activities`、`opportunity_assessments` | 添加证据、分诊/状态转换、五维评估、审核列表/动作 | 公共证据摘要、工作区验证/评估页、基础审核后台 | M2 Wish；C-02/C-03/C-04/C-11 裁决；审计事务 |
 | M4 | brief、build 申请/项目 + 通知端口；`briefs`、`brief_versions`、`build_applications`、`build_projects`（及项目历史） | Brief 读取/编辑/确认/发布/版本/Markdown；公开机会列表/详情；申请与决定 | 工作区 Brief 编辑/导出、Build Opportunities 列表/详情/申请、My Builds | M3 评估/证据；C-06/C-08 裁决；公开授权和确认 |
 | M5 | build 交付/更新、feedback、notification；`build_updates`、`deliveries`、`adoption_feedback`、测试者授权 | 进度更新、交付提交/审核、试用反馈、采用转换、公开 Shipped 案例（仅授权字段） | Build Project 详情、交付/审核、试用反馈、Shipped 页 | M4 项目；C-09/C-10 裁决；通知和授权测试者数据 |
@@ -313,6 +321,10 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 - **公共页面不能依赖私有读模型。** 公共列表/详情从公共查询开始过滤；工作区页面复用组件但使用独立授权查询。共用 DTO 时必须先证明其所有字段允许公开。
 - **Provider 依赖业务端口，业务不依赖 Provider。** 邮件/存储（以及未来 P1 的 AI）可替换；没有模型、邮件或存储密钥时，核心读取和人工流程仍可工作（邀请/登录的实际邮件投递除外，开发用本地捕获器）。
 
-## 7. 确认后的第一步
+## 7. 当前下一步（M2 完成后，停在 M3 之前）
 
-本文件确认后，从 M0-1 开始：先写决策记录与 M0 文件变更计划，再初始化工程；M0 完成并汇报后才进入 M1。期间不改写业务范围、不提前实现 P1/P2，也不把本文的计划描述当作已通过测试的结论。
+M0、M1、M2 已完成本地关口验收（M2 尚未推送远端、容器运行时与真实 Resend 投递仍未验证）。下一步是 **M3（Evidence、分诊/状态流转、五维评估与基础审核）**，但必须先满足：
+
+1. 用户在会话中明确授权开始 M3；未授权前只检查、汇报，不写 M3 代码。
+2. 开工前先裁决 **C-02** 并把 `docs/ACCEPTANCE_TESTS.md` AT-008 修订为 `submitted → triage → validating` 两步（附无权限断言），同时确认 M3 所需的 C-03（M3 部分）/C-04（平台治理部分）/C-11 口径并冻结 M3 OpenAPI 与文件/迁移/测试计划。
+3. 期间不改写业务范围、不提前实现 M4–M6 或 P1/P2，也不把本文的计划描述当作已通过测试的结论。

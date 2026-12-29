@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import {
   ArrowDown,
   ArrowRight,
   ClipboardCheck,
   FlaskConical,
+  MessageSquarePlus,
   MessageSquareText,
   Rocket,
   ShieldCheck,
@@ -10,17 +13,25 @@ import {
 
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { WishCard } from "@/components/wish/wish-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/ui/cn";
 import { getActor } from "@/modules/auth/actor";
+import { listPublicWishes } from "@/modules/wish/application/wish-queries";
+
+export const metadata: Metadata = {
+  title: "Wish to Ship — 从真实问题开始建造",
+};
+
+// 2026-12-30 M2: never serve stale wish counts/list from full route cache.
+export const dynamic = "force-dynamic";
 
 const steps = [
   {
     number: "01",
     title: "描述具体问题",
     description:
-      "说明谁遇到了什么问题、在什么场景发生，而不是只写一句产品创意。",
+      "说明谁遇到了什么问题、在什么场景发生、现在怎么解决，而不是只写一句产品创意。",
     icon: MessageSquareText,
   },
   {
@@ -45,14 +56,20 @@ const steps = [
 ] as const;
 
 const foundations = [
-  "Auth.js 邮箱魔法链接登录",
-  "工作区、成员与邀请的真实持久化",
-  "服务端 Owner / Admin / Member 权限",
-  "跨工作区隔离与最后 Owner 保护",
+  "Auth.js 邮箱魔法链接登录与工作区角色权限",
+  "结构化需求录入（当前解决办法必填）",
+  "公开需显式同意，转私有立即从公开市场下架",
+  "搜索、类别/标签筛选、跨工作区隔离与限流幂等",
 ] as const;
 
 export default async function HomePage() {
   const actor = await getActor();
+  // 2026-12-30 M2: real public wish preview from PostgreSQL, never demo fixtures.
+  const latestPublic = await listPublicWishes({
+    sort: "newest",
+    page: 1,
+    limit: 3,
+  });
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -90,26 +107,36 @@ export default async function HomePage() {
               Wish to Ship
               把具体问题、验证证据、可建造的需求包和真实试用连成一条可追溯的闭环，帮助团队判断什么值得做，也让值得做的需求更容易被正确实现。
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link
+                href="/submit"
+                className={buttonVariants({ variant: "lime", size: "lg" })}
+              >
+                提交具体问题
+                <MessageSquarePlus aria-hidden="true" size={18} />
+              </Link>
+              <Link
+                href="/discover"
+                className={buttonVariants({ variant: "outline", size: "lg" })}
+              >
+                浏览公开需求
+                <ArrowRight aria-hidden="true" size={18} />
+              </Link>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-semibold text-white/75">
               <a
                 href="#how-it-works"
-                className={cn(
-                  buttonVariants({ variant: "lime", size: "lg" }),
-                  "self-start",
-                )}
+                className="inline-flex min-h-10 items-center gap-1.5 hover:text-lime"
               >
                 看看闭环如何运转
-                <ArrowDown aria-hidden="true" size={17} />
+                <ArrowDown aria-hidden="true" size={15} />
               </a>
               <a
                 href="#current-stage"
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "lg" }),
-                  "self-start",
-                )}
+                className="inline-flex min-h-10 items-center gap-1.5 hover:text-lime"
               >
                 查看当前进展
-                <ArrowRight aria-hidden="true" size={17} />
+                <ArrowRight aria-hidden="true" size={15} />
               </a>
             </div>
           </div>
@@ -132,9 +159,64 @@ export default async function HomePage() {
         </section>
 
         <section
+          aria-labelledby="latest-wishes-title"
+          className="pt-14 sm:pt-20"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold tracking-[0.15em] text-green">
+                公开需求市场 · 实时数据
+              </p>
+              <h2
+                id="latest-wishes-title"
+                className="mt-3 text-3xl font-bold tracking-[-0.03em] sm:text-4xl"
+              >
+                最新公开的具体问题
+              </h2>
+              <p className="mt-3 text-[15px] leading-7 text-muted">
+                当前共有{" "}
+                <strong className="font-mono text-ink">
+                  {latestPublic.total}
+                </strong>{" "}
+                条公开且未归档的需求（来自数据库实时计数，不含私有或已归档内容）。
+              </p>
+            </div>
+            <Link
+              href="/discover"
+              className={`${buttonVariants({ variant: "secondary" })} self-start`}
+            >
+              进入发现页搜索与筛选
+              <ArrowRight aria-hidden="true" size={16} />
+            </Link>
+          </div>
+
+          {latestPublic.items.length > 0 ? (
+            <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {latestPublic.items.map((wish) => (
+                <WishCard key={wish.slug} wish={wish} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-8 rounded-card border border-dashed border-line bg-white p-8 text-center sm:p-10">
+              <p className="text-lg font-bold">还没有公开需求</p>
+              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted">
+                平台刚开放需求录入，这里不会填充演示假数据。登录后即可提交第一个真实问题（默认私有，确认公开授权后才会出现在这里）。
+              </p>
+              <Link
+                href="/submit"
+                className={`${buttonVariants({ variant: "primary" })} mt-6`}
+              >
+                提交第一个问题
+                <ArrowRight aria-hidden="true" size={16} />
+              </Link>
+            </div>
+          )}
+        </section>
+
+        <section
           id="how-it-works"
           aria-labelledby="how-it-works-title"
-          className="scroll-mt-24 pt-16 sm:pt-20"
+          className="scroll-mt-36 pt-16 sm:pt-20"
         >
           <div className="max-w-[720px]">
             <p className="text-xs font-semibold tracking-[0.15em] text-green">
@@ -183,22 +265,23 @@ export default async function HomePage() {
         <section
           id="current-stage"
           aria-labelledby="current-stage-title"
-          className="mt-16 scroll-mt-24 rounded-[24px] border border-line bg-white p-6 sm:p-10"
+          className="mt-16 scroll-mt-36 rounded-[24px] border border-line bg-white p-6 sm:p-10"
         >
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
             <div>
-              <Badge variant="green">M1 · 身份与工作区</Badge>
+              <Badge variant="green">M1–M2 已落地 · 公开需求市场</Badge>
               <h2
                 id="current-stage-title"
                 className="mt-5 max-w-[620px] text-3xl leading-tight font-bold tracking-[-0.03em] sm:text-4xl"
               >
                 先把地基做稳，
                 <br />
-                再逐步打开业务闭环。
+                再让真实需求流动起来。
               </h2>
               <p className="mt-5 max-w-[610px] text-[15px] leading-7 text-muted">
-                当前处于 M1
-                身份、工作区与权限阶段。可以使用邮箱魔法链接登录、创建私有工作区并邀请成员；需求提交、市场与验证流程仍按里程碑边界等待后续实现。
+                身份、工作区与权限（M1）以及公开需求市场与需求录入（M2）已经接入真实
+                PostgreSQL。证据收集与分诊验证（M3）、Brief
+                与建造（M4–M5）仍按里程碑边界等待后续实现。
               </p>
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -223,27 +306,29 @@ export default async function HomePage() {
                 <p className="text-xs font-semibold tracking-[0.15em] text-lime">
                   当前阶段
                 </p>
-                <span className="font-mono text-sm text-white/60">M1</span>
+                <span className="font-mono text-sm text-white/60">M2</span>
               </div>
               <h3 className="mt-5 text-2xl leading-9 font-semibold">
-                身份与工作区
+                需求市场与问题录入
               </h3>
               <ul className="mt-6 space-y-4 border-t border-white/15 pt-6 text-sm leading-6 text-white/78">
-                <li>成熟认证库负责登录会话、Cookie 与 CSRF</li>
-                <li>Owner、Admin、Member 服务端权限与最后 Owner 保护</li>
-                <li>显式邀请、Token 哈希、单次使用与邮箱匹配</li>
-                <li>工作区读取按成员关系隔离，并写入事务内审计</li>
+                <li>新提交需求初始状态固定为「已提交」（submitted）</li>
+                <li>默认私有；公开必须显式勾选授权确认并可实时预览</li>
+                <li>
+                  公开 DTO 白名单过滤，绝不暴露邮箱、用户 ID 或工作区私密信息
+                </li>
+                <li>创建幂等、基础限流、状态历史与事务内审计</li>
               </ul>
               <p className="mt-8 border-t border-white/15 pt-5 text-xs leading-6 text-white/55">
-                需求与公开市场将在 M2 开放，本阶段没有虚构需求或市场统计。
+                证据摘要（M3）与公开
+                Brief（M4）尚未开放，公开页只展示需求提出者授权的问题字段。
               </p>
             </aside>
           </div>
         </section>
 
         <p className="mt-8 max-w-[820px] text-xs leading-6 text-muted">
-          UI
-          原型中的数量和卡片仅用于演示视觉方向，不代表真实市场数据。真实产品只会展示来自已确认公开记录的信息。
+          页面只展示来自数据库中已确认公开记录的真实数量和内容；验证、Brief、建造与交付统计在对应里程碑开放前不会伪造。
         </p>
       </main>
 
