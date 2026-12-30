@@ -229,39 +229,67 @@ CREATE TABLE opportunity_assessments (
 );
 CREATE INDEX idx_opportunity_assessments_wish ON opportunity_assessments (wish_id, version DESC);
 
+-- 2026-12-31 M4 (ADR-0006): Brief, immutable versions, build applications, build projects.
+-- briefs: one Brief per Wish (unique wish_id). Non-published Briefs are always private.
 CREATE TABLE briefs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'published', 'archived')),
+  wish_id UUID NOT NULL UNIQUE REFERENCES wishes(id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 140),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
   visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')),
-  current_version INTEGER NOT NULL DEFAULT 1,
+  current_version INTEGER NOT NULL DEFAULT 0 CHECK (current_version >= 0),
+  confirmed_version INTEGER,
   confirmed_by UUID REFERENCES app_users(id),
   confirmed_at TIMESTAMPTZ,
   created_by UUID NOT NULL REFERENCES app_users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (
+    confirmed_version IS NULL
+    OR (confirmed_version >= 1 AND confirmed_version <= current_version)
+  ),
+  CHECK (
+    (confirmed_version IS NULL) = (confirmed_at IS NULL)
+    AND (confirmed_version IS NULL) = (confirmed_by IS NULL)
+  ),
+  CHECK (
+    status <> 'published'
+    OR (visibility = 'public' AND confirmed_version = current_version AND confirmed_at IS NOT NULL)
+  ),
+  CHECK (status = 'published' OR visibility = 'private')
 );
-CREATE INDEX idx_briefs_wish ON briefs (wish_id, updated_at DESC);
+CREATE INDEX idx_briefs_status_visibility ON briefs (status, visibility);
 
+-- brief_versions: immutable snapshots; current_version points at the latest snapshot.
 CREATE TABLE brief_versions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   brief_id UUID NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
-  version INTEGER NOT NULL,
-  problem_context TEXT NOT NULL,
-  target_users TEXT NOT NULL,
-  goals TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  problem_context TEXT NOT NULL CHECK (char_length(btrim(problem_context)) <= 4000),
+  target_users TEXT NOT NULL CHECK (char_length(btrim(target_users)) <= 2000),
+  goals TEXT NOT NULL CHECK (char_length(btrim(goals)) <= 2000),
   mvp_scope JSONB NOT NULL DEFAULT '[]'::JSONB,
   non_goals JSONB NOT NULL DEFAULT '[]'::JSONB,
   user_scenarios JSONB NOT NULL DEFAULT '[]'::JSONB,
   functional_requirements JSONB NOT NULL DEFAULT '[]'::JSONB,
   acceptance_criteria JSONB NOT NULL DEFAULT '[]'::JSONB,
   risks JSONB NOT NULL DEFAULT '[]'::JSONB,
-  evidence_summary JSONB NOT NULL DEFAULT '{}'::JSONB,
+  reference_links JSONB NOT NULL DEFAULT '[]'::JSONB,
   open_questions JSONB NOT NULL DEFAULT '[]'::JSONB,
-  generated_by TEXT NOT NULL DEFAULT 'human' CHECK (generated_by IN ('human', 'template', 'llm_assisted')),
+  evidence_summary JSONB NOT NULL DEFAULT '{}'::JSONB,
   created_by UUID NOT NULL REFERENCES app_users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (
+    jsonb_typeof(mvp_scope) = 'array'
+    AND jsonb_typeof(non_goals) = 'array'
+    AND jsonb_typeof(user_scenarios) = 'array'
+    AND jsonb_typeof(functional_requirements) = 'array'
+    AND jsonb_typeof(acceptance_criteria) = 'array'
+    AND jsonb_typeof(risks) = 'array'
+    AND jsonb_typeof(reference_links) = 'array'
+    AND jsonb_typeof(open_questions) = 'array'
+  ),
+  CHECK (jsonb_typeof(evidence_summary) = 'object'),
   UNIQUE (brief_id, version)
 );
 
@@ -269,36 +297,51 @@ CREATE TABLE build_applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   brief_id UUID NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
   applicant_user_id UUID NOT NULL REFERENCES app_users(id),
-  proposal TEXT NOT NULL,
-  estimated_duration TEXT,
-  portfolio_urls JSONB NOT NULL DEFAULT '[]'::JSONB,
+  proposal TEXT NOT NULL CHECK (char_length(btrim(proposal)) BETWEEN 30 AND 5000),
+  estimated_duration TEXT CHECK (estimated_duration IS NULL OR char_length(estimated_duration) <= 120),
+  portfolio_urls JSONB NOT NULL DEFAULT '[]'::JSONB CHECK (jsonb_typeof(portfolio_urls) = 'array'),
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
   decision_by UUID REFERENCES app_users(id),
   decision_reason TEXT,
   decided_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (status = 'pending' OR (decided_at IS NOT NULL AND decision_by IS NOT NULL)),
+  CHECK (
+    decision_reason IS NULL
+    OR (status = 'rejected' AND char_length(btrim(decision_reason)) BETWEEN 2 AND 2000)
+  ),
   UNIQUE (brief_id, applicant_user_id)
 );
 CREATE INDEX idx_build_applications_brief ON build_applications (brief_id, status, created_at DESC);
 
+-- build_projects: created only when an owner accepts an application (status starts at in_progress).
 CREATE TABLE build_projects (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   brief_id UUID NOT NULL REFERENCES briefs(id) ON DELETE CASCADE,
-  application_id UUID REFERENCES build_applications(id),
-  title TEXT NOT NULL,
+  application_id UUID UNIQUE REFERENCES build_applications(id) ON DELETE SET NULL,
+  title TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 140),
   builder_user_id UUID NOT NULL REFERENCES app_users(id),
   status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN (
     'open', 'application_pending', 'in_progress', 'submitted', 'accepted', 'rejected',
     'withdrawn', 'stalled', 'reopened', 'cancelled'
   )),
-  expected_delivery_at TIMESTAMPTZ,
-  last_progress_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_build_projects_brief ON build_projects (brief_id, status, created_at DESC);
-CREATE INDEX idx_build_projects_builder ON build_projects (builder_user_id, status, updated_at DESC);
+CREATE INDEX idx_build_projects_builder ON build_projects (builder_user_id, status);
+
+CREATE TABLE build_project_status_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  build_project_id UUID NOT NULL REFERENCES build_projects(id) ON DELETE CASCADE,
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  actor_user_id UUID NOT NULL REFERENCES app_users(id),
+  reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_build_project_status_history_project ON build_project_status_history (build_project_id, created_at DESC);
 
 CREATE TABLE build_updates (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -377,3 +420,11 @@ CREATE INDEX idx_audit_logs_workspace ON audit_logs (workspace_id, created_at DE
 -- 3) Public serialization must use explicit DTO allowlists; never serialize ORM rows directly.
 -- 4) Only authorized testers' positive adoption feedback can support transition to 'adopted'.
 -- 5) actual_payment must not be created in MVP because payment processing is out of scope.
+-- 6) M4 (ADR-0006): Brief edits append immutable brief_versions rows; confirming pins
+--    confirmed_version/confirmed_by/confirmed_at; publishing requires a confirmed public Brief.
+-- 7) Public build opportunities require a published + public + confirmed-current Brief on a
+--    public, non-archived Wish in status 'build_ready' (also shown while 'building').
+-- 8) Pending applications never change Wish status or create a project; accepting one creates
+--    the in_progress build_project, its first status-history row and moves Wish to 'building'.
+-- 9) Only the Wish manager (personal creator or workspace owner/admin) may edit/confirm/publish
+--    the Brief or decide applications; platform moderators have no Brief management rights.

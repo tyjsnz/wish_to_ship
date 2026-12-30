@@ -20,7 +20,7 @@ import {
 import { wishTransitionInputSchema } from "../validation";
 import { computeWishPermissions } from "./policy";
 import {
-  assertM3TransitionAllowed,
+  assertM4TransitionAllowed,
   canRestoreArchivedWish,
   isTransitionReasonRequired,
 } from "./transition-policy";
@@ -73,6 +73,9 @@ export async function transitionWish(
       throw wishActionForbidden();
     }
 
+    let exceptionUsed = false;
+    let evaluatedPolicyVersion: string | null = null;
+
     // build_ready target always evaluates ReadinessPolicy (hard preconditions never waived).
     if (parsed.toStatus === "build_ready") {
       if (parsed.exceptionApproved && !parsed.reason) {
@@ -87,36 +90,55 @@ export async function transitionWish(
       }
 
       const readiness = await evaluateWishReadinessFromDb(tx, wish);
+      evaluatedPolicyVersion = readiness.policyVersion;
+      const missingConditions = [...readiness.missingConditions];
+      const waivableMissingConditions = missingConditions.filter(
+        isReadinessConditionWaivable,
+      );
+      const hardMissingConditions = missingConditions.filter(
+        (code) => !isReadinessConditionWaivable(code),
+      );
+      const needsException = waivableMissingConditions.length > 0;
+      const allowed =
+        hardMissingConditions.length === 0 &&
+        (!needsException || parsed.exceptionApproved);
       const details = {
         policyVersion: readiness.policyVersion,
-        missingConditions: [...readiness.missingConditions],
-        waivableMissingConditions: readiness.missingConditions.filter(
-          isReadinessConditionWaivable,
-        ),
+        missingConditions,
+        waivableMissingConditions,
       };
 
-      if (parsed.exceptionApproved) {
-        // Commit this audit row, leave status/history untouched, and throw 409 outside tx.
-        await writeAudit(tx, {
-          actorUserId: actor.id,
-          workspaceId: wish.workspaceId,
-          action: "wish.build_ready_exception_blocked",
-          entityType: "wish",
-          entityId: wish.id,
-          changeSummary: {
-            reason: parsed.reason,
-            missingConditions: details.missingConditions,
-            policyVersion: details.policyVersion,
-          },
-          requestId: meta.requestId,
-        });
-        return { kind: "blocked", error: buildReadinessBlocked(details) };
+      if (!allowed) {
+        if (parsed.exceptionApproved) {
+          // Commit this audit row, leave status/history untouched, and throw 409 outside tx.
+          await writeAudit(tx, {
+            actorUserId: actor.id,
+            workspaceId: wish.workspaceId,
+            action: "wish.build_ready_exception_blocked",
+            entityType: "wish",
+            entityId: wish.id,
+            changeSummary: {
+              reason: parsed.reason,
+              missingConditions,
+              hardMissingConditions,
+              policyVersion: readiness.policyVersion,
+            },
+            requestId: meta.requestId,
+          });
+          return { kind: "blocked", error: buildReadinessBlocked(details) };
+        }
+        throw buildReadinessBlocked(details);
       }
 
-      throw buildReadinessBlocked(details);
+      // Readiness alone is not enough: the Wish must already be in brief_draft
+      // (deterministic stage order; no skipping validated -> brief_draft).
+      assertM4TransitionAllowed(wish.status, "build_ready");
+
+      // Only count the exception when a waivable condition was actually waived.
+      exceptionUsed = parsed.exceptionApproved && needsException;
     }
 
-    if (parsed.exceptionApproved) {
+    if (parsed.exceptionApproved && parsed.toStatus !== "build_ready") {
       throw validationError({
         issues: [
           {
@@ -127,7 +149,7 @@ export async function transitionWish(
       });
     }
 
-    assertM3TransitionAllowed(wish.status, parsed.toStatus);
+    assertM4TransitionAllowed(wish.status, parsed.toStatus);
 
     if (
       wish.status === "archived" &&
@@ -142,7 +164,7 @@ export async function transitionWish(
         fromStatus: wish.status,
         toStatus: parsed.toStatus,
         governanceScope,
-        exceptionApproved: parsed.exceptionApproved,
+        exceptionApproved: exceptionUsed,
       }) &&
       !parsed.reason
     ) {
@@ -179,7 +201,7 @@ export async function transitionWish(
         toStatus: parsed.toStatus,
         actorUserId: actor.id,
         reason: parsed.reason ?? null,
-        exceptionApproved: false,
+        exceptionApproved: exceptionUsed,
       },
     });
 
@@ -195,6 +217,12 @@ export async function transitionWish(
         hasReason: Boolean(parsed.reason),
         categoryChanged: nextCategoryKey !== wish.categoryKey,
         governanceScope,
+        ...(parsed.toStatus === "build_ready"
+          ? {
+              exceptionApproved: exceptionUsed,
+              policyVersion: evaluatedPolicyVersion,
+            }
+          : {}),
       },
       requestId: meta.requestId,
     });

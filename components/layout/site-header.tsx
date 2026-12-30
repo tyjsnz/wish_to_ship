@@ -19,6 +19,7 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
     ? [
         ...publicLinks,
         { href: "/wishes", label: "我的需求" },
+        { href: "/builds", label: "我的承接" },
         { href: "/workspaces", label: "我的工作区" },
         ...(actor.isPlatformModerator
           ? [{ href: "/moderation", label: "审核队列" }]
@@ -64,12 +65,20 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             </Link>
           ))}
           {actor ? (
-            <Link
-              href="/wishes"
-              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
-            >
-              我的需求
-            </Link>
+            <>
+              <Link
+                href="/wishes"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+              >
+                我的需求
+              </Link>
+              <Link
+                href="/builds"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+              >
+                我的承接
+              </Link>
+            </>
           ) : null}
           {actor?.isPlatformModerator ? (
             <Link
@@ -107,7 +116,7 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M3 · 证据与验证
+            M4 · Brief 与建造机会
           </Badge>
         </div>
       </div>

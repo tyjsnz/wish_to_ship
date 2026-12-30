@@ -78,12 +78,12 @@ export default async function WorkspaceOverviewPage({
       href: `/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`,
     },
     {
-      title: "Brief 与建造",
-      milestone: "M4–M5",
+      title: "Brief 与建造承接",
+      milestone: "已开放",
       description:
-        "人工确认的 Brief、公开建造机会、承接申请与建造项目尚未实现。",
+        "在需求管理页起草、确认与发布 Brief，公开后进入建造机会；负责人可审核承接申请，接受后创建建造项目并自动进入建造中。",
       icon: Rocket,
-      href: null,
+      href: `/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`,
     },
     {
       title: "交付与采用反馈",

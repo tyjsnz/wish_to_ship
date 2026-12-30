@@ -141,6 +141,64 @@ export class IntegrationFixture {
           ],
         },
       });
+      // 2026-12-31 M4: brief/build rows have RESTRICT FKs to app_users and cascade from wishes;
+      // remove rows owned by test actors or attached to test wishes before deleting wishes/users.
+      await prisma.buildProjectStatusHistory.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ actorUserId: { in: appUserIds } }]
+              : []),
+            { project: { brief: { wish: wishScope } } },
+          ],
+        },
+      });
+      await prisma.buildProject.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ builderUserId: { in: appUserIds } }]
+              : []),
+            { brief: { wish: wishScope } },
+          ],
+        },
+      });
+      await prisma.buildApplication.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [
+                  { applicantUserId: { in: appUserIds } },
+                  { decisionBy: { in: appUserIds } },
+                ]
+              : []),
+            { brief: { wish: wishScope } },
+          ],
+        },
+      });
+      await prisma.briefVersion.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ createdBy: { in: appUserIds } }]
+              : []),
+            { brief: { wish: wishScope } },
+          ],
+        },
+      });
+      await prisma.brief.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [
+                  { createdBy: { in: appUserIds } },
+                  { confirmedBy: { in: appUserIds } },
+                ]
+              : []),
+            { wish: wishScope },
+          ],
+        },
+      });
       if (appUserIds.length > 0) {
         await prisma.idempotencyKey.deleteMany({
           where: { actorUserId: { in: appUserIds } },

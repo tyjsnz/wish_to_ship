@@ -5,9 +5,9 @@ import type { WishDbClient, WishWithRelations } from "./access";
 import { loadGovernanceWish } from "./governance-access";
 import { WISH_LIMITS } from "../constants";
 
-// 2026-12-31 M3 (ADR-0005 §6, ADR-0001 #6): versioned ReadinessPolicy (m3-v1).
+// 2026-12-31 M4 (ADR-0006 §2): versioned ReadinessPolicy (m4-v1) backed by the real Brief.
 
-export const READINESS_POLICY_VERSION = "m3-v1" as const;
+export const READINESS_POLICY_VERSION = "m4-v1" as const;
 
 export const READINESS_CONDITION_CODES = [
   "problem_fields_incomplete",
@@ -30,11 +30,12 @@ export const READINESS_CONDITION_LABELS: Record<
     "问题、目标用户或使用场景字段不完整，或发生频率为“不确定”",
   independent_evidence_insufficient: "非需求提出者的独立证据不足 2 人",
   high_quality_evidence_missing: "缺少经核验的高质量工作流数据证据",
-  mvp_scope_missing: "尚未形成明确的 MVP 范围（依赖 Brief）",
-  acceptance_criteria_missing: "尚未定义可验收的标准（依赖 Brief）",
+  mvp_scope_missing: "尚未在 Brief 中形成明确的 MVP 范围",
+  acceptance_criteria_missing:
+    "尚未在 Brief 中定义完整的 Given/When/Then 验收标准",
   public_consent_missing: "需求未公开或缺少有效的公开授权记录",
   brief_not_confirmed_public:
-    "尚未有经确认且允许公开的 Brief（硬前提，M4 开放）",
+    "尚未有经确认且允许公开的 Brief（硬前提，不可豁免）",
   policy_safety_blocked: "需求被安全或合规策略封禁",
 };
 
@@ -58,6 +59,16 @@ export interface ReadinessEvidenceFact {
   verificationStatus: string;
 }
 
+export interface ReadinessBriefFact {
+  status: string;
+  visibility: string;
+  currentVersion: number;
+  confirmedVersion: number | null;
+  confirmedAt: Date | null;
+  hasMvpScope: boolean;
+  hasAcceptanceCriteria: boolean;
+}
+
 export interface ReadinessFacts {
   problemStatement: string;
   targetUser: string;
@@ -68,9 +79,9 @@ export interface ReadinessFacts {
   archivedAt: Date | null;
   ownerUserId: string;
   evidence: readonly ReadinessEvidenceFact[];
-  /** M3 has no Brief entity yet, so this is always false (hard precondition). */
-  hasConfirmedPublicBrief: boolean;
-  /** M3 has no compliance ban flag on wishes, so this is always false. */
+  /** Current Brief facts; null when the Wish has no Brief yet (M4). */
+  brief: ReadinessBriefFact | null;
+  /** No compliance ban flag exists on wishes yet, so this is always false. */
   isSafetyBlocked: boolean;
 }
 
@@ -114,19 +125,29 @@ export function evaluateReadiness(facts: ReadinessFacts): ReadinessResult {
   // ADR-0005 §6.3 either-or threshold: only when BOTH fail do BOTH codes appear.
   const evidenceThresholdMet = hasEnoughIndependent || hasHighQuality;
 
+  const wishPublicAndActive =
+    facts.visibility === "public" && facts.archivedAt === null;
   const publicConsentSatisfied =
-    facts.visibility === "public" &&
-    facts.publicConsentAt !== null &&
-    facts.archivedAt === null;
+    wishPublicAndActive && facts.publicConsentAt !== null;
+
+  const brief = facts.brief;
+  const hasConfirmedPublicBrief = Boolean(
+    brief &&
+    wishPublicAndActive &&
+    brief.status === "published" &&
+    brief.visibility === "public" &&
+    brief.confirmedVersion === brief.currentVersion &&
+    brief.confirmedAt !== null,
+  );
 
   const satisfiedByCode: Record<ReadinessConditionCode, boolean> = {
     problem_fields_incomplete: problemComplete,
     independent_evidence_insufficient: hasEnoughIndependent,
     high_quality_evidence_missing: hasHighQuality,
-    mvp_scope_missing: false, // M3 has no Brief entity: always missing until M4 Brief lands.
-    acceptance_criteria_missing: false, // M3 has no Brief entity: always missing until M4 Brief lands.
+    mvp_scope_missing: Boolean(brief?.hasMvpScope),
+    acceptance_criteria_missing: Boolean(brief?.hasAcceptanceCriteria),
     public_consent_missing: publicConsentSatisfied,
-    brief_not_confirmed_public: facts.hasConfirmedPublicBrief, // M3: always missing (Brief is M4).
+    brief_not_confirmed_public: hasConfirmedPublicBrief,
     policy_safety_blocked: !facts.isSafetyBlocked,
   };
 
@@ -172,6 +193,27 @@ export function evaluateReadiness(facts: ReadinessFacts): ReadinessResult {
   };
 }
 
+function asStringItems(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function hasCompleteAcceptanceCriteria(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  return value.every((item) => {
+    if (!item || typeof item !== "object") return false;
+    const record = item as Record<string, unknown>;
+    return (
+      typeof record.given === "string" &&
+      record.given.trim().length >= 2 &&
+      typeof record.when === "string" &&
+      record.when.trim().length >= 2 &&
+      typeof record.then === "string" &&
+      record.then.trim().length >= 2
+    );
+  });
+}
+
 export async function evaluateWishReadinessFromDb(
   db: WishDbClient,
   wish: Pick<
@@ -187,10 +229,48 @@ export async function evaluateWishReadinessFromDb(
     | "ownerUserId"
   >,
 ): Promise<ReadinessResult> {
-  const evidence = await db.evidence.findMany({
-    where: { wishId: wish.id },
-    select: { actorUserId: true, evidenceType: true, verificationStatus: true },
-  });
+  const [evidence, brief] = await Promise.all([
+    db.evidence.findMany({
+      where: { wishId: wish.id },
+      select: {
+        actorUserId: true,
+        evidenceType: true,
+        verificationStatus: true,
+      },
+    }),
+    db.brief.findUnique({
+      where: { wishId: wish.id },
+      select: {
+        status: true,
+        visibility: true,
+        currentVersion: true,
+        confirmedVersion: true,
+        confirmedAt: true,
+        versions: {
+          select: { version: true, mvpScope: true, acceptanceCriteria: true },
+        },
+      },
+    }),
+  ]);
+
+  let briefFact: ReadinessBriefFact | null = null;
+  if (brief) {
+    const current =
+      brief.versions.find((item) => item.version === brief.currentVersion) ??
+      brief.versions[brief.versions.length - 1];
+    briefFact = {
+      status: brief.status,
+      visibility: brief.visibility,
+      currentVersion: brief.currentVersion,
+      confirmedVersion: brief.confirmedVersion,
+      confirmedAt: brief.confirmedAt,
+      hasMvpScope: current ? asStringItems(current.mvpScope).length > 0 : false,
+      hasAcceptanceCriteria: current
+        ? hasCompleteAcceptanceCriteria(current.acceptanceCriteria)
+        : false,
+    };
+  }
+
   return evaluateReadiness({
     problemStatement: wish.problemStatement,
     targetUser: wish.targetUser,
@@ -201,7 +281,7 @@ export async function evaluateWishReadinessFromDb(
     archivedAt: wish.archivedAt,
     ownerUserId: wish.ownerUserId,
     evidence,
-    hasConfirmedPublicBrief: false,
+    brief: briefFact,
     isSafetyBlocked: false,
   });
 }

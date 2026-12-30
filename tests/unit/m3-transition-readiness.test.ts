@@ -1,21 +1,37 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  M3_TRANSITION_GRAPH,
-  assertM3TransitionAllowed,
+  M4_TRANSITION_GRAPH,
+  assertM4TransitionAllowed,
   canRestoreArchivedWish,
-  isM3TransitionAllowed,
+  isM4TransitionAllowed,
   isTransitionReasonRequired,
 } from "@/modules/wish/application/transition-policy";
 import {
   READINESS_CONDITION_CODES,
   READINESS_POLICY_VERSION,
   evaluateReadiness,
+  type ReadinessBriefFact,
   type ReadinessFacts,
 } from "@/modules/wish/application/readiness-policy";
 import type { WishStatus } from "@/modules/wish/constants";
 
-// 2026-12-31 M3: pure transition graph, restore matrix and ReadinessPolicy m3-v1 tests.
+// 2026-12-31 M4: pure transition graph, restore matrix and ReadinessPolicy m4-v1 tests.
+
+function confirmedPublicBrief(
+  overrides: Partial<ReadinessBriefFact> = {},
+): ReadinessBriefFact {
+  return {
+    status: "published",
+    visibility: "public",
+    currentVersion: 1,
+    confirmedVersion: 1,
+    confirmedAt: new Date("2026-12-31T09:00:00.000Z"),
+    hasMvpScope: true,
+    hasAcceptanceCriteria: true,
+    ...overrides,
+  };
+}
 
 function baseFacts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
   return {
@@ -28,40 +44,53 @@ function baseFacts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
     archivedAt: null,
     ownerUserId: "owner-1",
     evidence: [],
-    hasConfirmedPublicBrief: false,
+    brief: null,
     isSafetyBlocked: false,
     ...overrides,
   };
 }
 
-describe("M3 transition policy (PRD §6.1, C-02)", () => {
-  it("allows exactly the documented M3 graph and nothing else", () => {
+const STRONG_EVIDENCE = [
+  {
+    actorUserId: "u1",
+    evidenceType: "workflow_data",
+    verificationStatus: "verified",
+  },
+  {
+    actorUserId: "u2",
+    evidenceType: "workflow_data",
+    verificationStatus: "verified",
+  },
+] as const;
+
+describe("M4 transition policy (PRD §6.1, ADR-0006 §2)", () => {
+  it("allows exactly the documented M4 graph and nothing else", () => {
     const expected: Record<WishStatus, readonly WishStatus[]> = {
       draft: [],
       submitted: ["triage", "archived"],
       triage: ["validating", "needs_info", "not_now", "archived"],
       needs_info: ["triage", "validating", "archived"],
       validating: ["validated", "not_now", "needs_info", "archived"],
-      validated: ["archived"],
-      brief_draft: [],
-      build_ready: [],
-      building: [],
+      validated: ["brief_draft", "archived"],
+      brief_draft: ["validated", "build_ready", "archived"],
+      build_ready: ["archived"],
+      building: ["archived"],
       shipped: [],
       adopted: [],
       not_now: ["triage", "archived"],
       archived: ["triage"],
     };
-    expect(M3_TRANSITION_GRAPH).toEqual(expected);
+    expect(M4_TRANSITION_GRAPH).toEqual(expected);
 
     for (const from of Object.keys(expected) as WishStatus[]) {
       for (const to of expected[from]) {
-        expect(isM3TransitionAllowed(from, to)).toBe(true);
-        expect(() => assertM3TransitionAllowed(from, to)).not.toThrow();
+        expect(isM4TransitionAllowed(from, to)).toBe(true);
+        expect(() => assertM4TransitionAllowed(from, to)).not.toThrow();
       }
     }
   });
 
-  it("rejects skip-level, implicit rollback and M4/M5 targets with 409 WISH_STATE_CONFLICT", () => {
+  it("rejects skip-level, implicit rollback and M5 targets with 409 WISH_STATE_CONFLICT", () => {
     const forbiddenPairs: Array<[WishStatus, WishStatus]> = [
       ["submitted", "validating"],
       ["submitted", "validated"],
@@ -71,19 +100,22 @@ describe("M3 transition policy (PRD §6.1, C-02)", () => {
       ["triage", "validated"],
       ["validating", "triage"],
       ["validating", "brief_draft"],
-      ["validated", "brief_draft"],
+      ["validating", "build_ready"],
       ["validated", "build_ready"],
       ["submitted", "build_ready"],
       ["triage", "building"],
+      ["build_ready", "building"],
       ["validated", "shipped"],
       ["validated", "adopted"],
+      ["building", "shipped"],
+      ["shipped", "adopted"],
       ["draft", "submitted"],
     ];
     for (const [from, to] of forbiddenPairs) {
-      expect(isM3TransitionAllowed(from, to)).toBe(false);
+      expect(isM4TransitionAllowed(from, to)).toBe(false);
       try {
-        assertM3TransitionAllowed(from, to);
-        throw new Error("Expected assertM3TransitionAllowed to throw");
+        assertM4TransitionAllowed(from, to);
+        throw new Error("Expected assertM4TransitionAllowed to throw");
       } catch (error) {
         expect(error).toMatchObject({
           status: 409,
@@ -92,25 +124,25 @@ describe("M3 transition policy (PRD §6.1, C-02)", () => {
       }
     }
 
-    for (const target of [
-      "brief_draft",
-      "building",
-      "shipped",
-      "adopted",
-    ] as const) {
+    for (const target of ["shipped", "adopted"] as const) {
       try {
-        assertM3TransitionAllowed("validated", target);
+        assertM4TransitionAllowed("building", target);
         throw new Error("unreachable");
       } catch (error) {
-        const message = (error as Error).message;
-        expect(message.length).toBeGreaterThan(5);
-        expect(message).not.toContain("build_ready");
+        expect((error as Error).message).toContain("M5");
       }
     }
     try {
-      assertM3TransitionAllowed("validated", "brief_draft");
+      assertM4TransitionAllowed("build_ready", "building");
+      throw new Error("unreachable");
     } catch (error) {
-      expect((error as Error).message).toContain("M4");
+      expect((error as Error).message).toContain("接受承接申请");
+    }
+    try {
+      assertM4TransitionAllowed("validated", "build_ready");
+      throw new Error("unreachable");
+    } catch (error) {
+      expect((error as Error).message).toContain("Brief 起草中");
     }
   });
 
@@ -203,11 +235,11 @@ describe("M3 transition policy (PRD §6.1, C-02)", () => {
   });
 });
 
-describe("ReadinessPolicy m3-v1 (ADR-0005 §6)", () => {
+describe("ReadinessPolicy m4-v1 (ADR-0006 §2)", () => {
   it("reports version, 8 ordered checks and correct waivable flags", () => {
     const result = evaluateReadiness(baseFacts());
     expect(result.policyVersion).toBe(READINESS_POLICY_VERSION);
-    expect(READINESS_POLICY_VERSION).toBe("m3-v1");
+    expect(READINESS_POLICY_VERSION).toBe("m4-v1");
     expect(result.checks.map((c) => c.code)).toEqual([
       ...READINESS_CONDITION_CODES,
     ]);
@@ -366,40 +398,94 @@ describe("ReadinessPolicy m3-v1 (ADR-0005 §6)", () => {
     }
   });
 
-  it("never marks ready=true in M3 and respects public consent hard precondition", () => {
-    const maxEvidence = evaluateReadiness(
-      baseFacts({
-        evidence: [
-          {
-            actorUserId: "u1",
-            evidenceType: "workflow_data",
-            verificationStatus: "verified",
-          },
-          {
-            actorUserId: "u2",
-            evidenceType: "workflow_data",
-            verificationStatus: "verified",
-          },
-        ],
-      }),
-    );
-    expect(maxEvidence.ready).toBe(false);
-    expect(maxEvidence.missingConditions).toEqual([
+  it("computes Brief-backed conditions: mvp, acceptance criteria and confirmed public Brief", () => {
+    const noBrief = evaluateReadiness(baseFacts({ evidence: STRONG_EVIDENCE }));
+    expect(noBrief.ready).toBe(false);
+    expect(noBrief.missingConditions).toEqual([
       "mvp_scope_missing",
       "acceptance_criteria_missing",
       "brief_not_confirmed_public",
     ]);
 
+    // Confirmed public Brief with MVP + acceptance criteria satisfies every condition.
+    const ready = evaluateReadiness(
+      baseFacts({
+        evidence: STRONG_EVIDENCE,
+        brief: confirmedPublicBrief(),
+      }),
+    );
+    expect(ready.ready).toBe(true);
+    expect(ready.missingConditions).toEqual([]);
+
+    // Draft/private/unconfirmed Brief never satisfies the hard precondition.
+    for (const overrides of [
+      { status: "draft", visibility: "private" },
+      { status: "published", visibility: "private" },
+      { confirmedVersion: null },
+      { confirmedVersion: 0 },
+      { confirmedAt: null },
+      { status: "published", visibility: "public", confirmedVersion: 2 },
+    ] as Array<Partial<ReadinessBriefFact>>) {
+      const res = evaluateReadiness(
+        baseFacts({
+          evidence: STRONG_EVIDENCE,
+          brief: confirmedPublicBrief(overrides),
+        }),
+      );
+      expect(res.missingConditions).toContain("brief_not_confirmed_public");
+      expect(res.ready).toBe(false);
+    }
+
+    // Missing MVP scope / acceptance criteria are reported separately from the hard precondition.
+    const partialBrief = evaluateReadiness(
+      baseFacts({
+        evidence: STRONG_EVIDENCE,
+        brief: confirmedPublicBrief({
+          hasMvpScope: false,
+          hasAcceptanceCriteria: false,
+        }),
+      }),
+    );
+    expect(partialBrief.missingConditions).toEqual([
+      "mvp_scope_missing",
+      "acceptance_criteria_missing",
+    ]);
+
+    // Brief hard precondition also requires the Wish itself to be public and unarchived.
+    for (const override of [
+      { visibility: "private" },
+      { archivedAt: new Date("2026-12-31T10:00:00.000Z") },
+    ]) {
+      const res = evaluateReadiness(
+        baseFacts({
+          ...override,
+          evidence: STRONG_EVIDENCE,
+          brief: confirmedPublicBrief(),
+        }),
+      );
+      expect(res.missingConditions).toContain("brief_not_confirmed_public");
+    }
+  });
+
+  it("respects public consent hard precondition", () => {
     for (const override of [
       { visibility: "private" },
       { publicConsentAt: null },
       { archivedAt: new Date() },
     ]) {
-      const res = evaluateReadiness(baseFacts(override));
+      const res = evaluateReadiness(
+        baseFacts({ ...override, brief: confirmedPublicBrief() }),
+      );
       expect(res.missingConditions).toContain("public_consent_missing");
       expect(
         res.checks.find((c) => c.code === "public_consent_missing")?.waivable,
       ).toBe(false);
     }
+    // public_consent_missing and brief_not_confirmed_public are both hard preconditions.
+    const res = evaluateReadiness(
+      baseFacts({ visibility: "private", brief: confirmedPublicBrief() }),
+    );
+    expect(res.missingConditions).toContain("public_consent_missing");
+    expect(res.missingConditions).toContain("brief_not_confirmed_public");
   });
 });

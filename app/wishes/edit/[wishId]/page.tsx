@@ -10,6 +10,7 @@ import { PrivacyNotice } from "@/components/wish/privacy-notice";
 import { StatusPill } from "@/components/wish/status-pill";
 import { VisibilityActions } from "@/components/wish/visibility-actions";
 import { WishForm } from "@/components/wish/wish-form";
+import { WishBriefPanel } from "@/components/wish/wish-brief-panel";
 import {
   WishGovernancePanel,
   type GovernanceReadinessView,
@@ -21,6 +22,10 @@ import { AppError } from "@/lib/http/errors";
 import { formatUtcDate } from "@/lib/ui/format";
 import { getActor } from "@/modules/auth/actor";
 import { listAssessmentsForActor } from "@/modules/assessment/application/assessment-queries";
+import { getBriefForActor } from "@/modules/brief/application/brief-service";
+import type { BriefDto } from "@/modules/brief/dto";
+import { listApplicationsForBriefActor } from "@/modules/build/application/application-service";
+import type { BuildApplicationDto } from "@/modules/build/dto";
 import { EVIDENCE_TYPE_LABELS } from "@/modules/evidence/constants";
 import { WishEvidencePanel } from "@/components/wish/wish-evidence-panel";
 import { listEvidenceForActor } from "@/modules/evidence/application/evidence-queries";
@@ -36,7 +41,7 @@ import {
   getWishReadinessForActor,
 } from "@/modules/wish/application/readiness-policy";
 import {
-  isM3TransitionAllowed,
+  isM4TransitionAllowed,
   isTransitionReasonRequired,
 } from "@/modules/wish/application/transition-policy";
 import {
@@ -157,7 +162,7 @@ export default async function WishManagePage({
     ]);
     governance = {
       transitions: WISH_STATUSES.filter((to) =>
-        isM3TransitionAllowed(wish.status, to),
+        isM4TransitionAllowed(wish.status, to),
       ).map((to) => ({
         toStatus: to,
         reasonRequired: isTransitionReasonRequired({
@@ -184,6 +189,16 @@ export default async function WishManagePage({
         label: `${EVIDENCE_TYPE_LABELS[item.evidenceType]} · ${item.summary.slice(0, 26)}`,
       })),
     };
+  }
+
+  let brief: BriefDto | null = null;
+  let briefApplications: BuildApplicationDto[] = [];
+  if (isManager) {
+    brief = await getBriefForActor(actor, wish.id);
+    if (brief) {
+      const result = await listApplicationsForBriefActor(actor, brief.id);
+      briefApplications = result.items;
+    }
   }
 
   return (
@@ -299,6 +314,19 @@ export default async function WishManagePage({
               readiness={governance.readiness}
               assessments={governance.assessments}
               evidenceOptions={governance.evidenceOptions}
+            />
+          </div>
+        ) : null}
+
+        {isManager ? (
+          <div className="mt-6">
+            <WishBriefPanel
+              wishId={wish.id}
+              wishStatus={wish.status}
+              wishVisibility={wish.visibility}
+              canEditWish={wish.permissions.canEdit}
+              initialBrief={brief}
+              initialApplications={briefApplications}
             />
           </div>
         ) : null}

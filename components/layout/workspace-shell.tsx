@@ -106,15 +106,24 @@ export function WorkspaceShell({
             >
               需求
             </Link>
-            {["Brief · M4", "建造 · M5"].map((label) => (
-              <span
-                key={label}
-                aria-disabled="true"
-                className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-sm font-medium text-muted/55"
-              >
-                {label}
-              </span>
-            ))}
+            <Link
+              href="/builds"
+              className="flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-muted transition-colors hover:bg-green-soft hover:text-green"
+            >
+              我的承接
+            </Link>
+            <Link
+              href="/build-opportunities"
+              className="flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-muted transition-colors hover:bg-green-soft hover:text-green"
+            >
+              建造机会
+            </Link>
+            <span
+              aria-disabled="true"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-sm font-medium text-muted/55"
+            >
+              交付 · M5
+            </span>
           </nav>
         </div>
       </header>

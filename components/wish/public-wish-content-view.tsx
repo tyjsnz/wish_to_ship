@@ -151,7 +151,7 @@ export function PublicWishContentView({
         ) : null}
         <Notice className="mt-4" tone="info">
           公开只展示汇总计数，不公开证据正文、来源标签或提交者身份；公开 Brief
-          将在 M4 经人工确认后展示。本页不展示点赞数或虚构证据。
+          仅在需求负责人确认并发布后，才会以「公开建造机会」展示。本页不展示点赞数或虚构证据。
         </Notice>
       </section>
     </div>

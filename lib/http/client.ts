@@ -59,7 +59,7 @@ export async function readApiResponse<T>(response: Response): Promise<T> {
 export async function apiRequest<T>(
   url: string,
   options: {
-    method: "GET" | "POST" | "PATCH" | "DELETE";
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     headers?: Record<string, string>; // 2026-12-30 M2: e.g. Idempotency-Key
   },

@@ -91,6 +91,14 @@ model AppUser {
   evidenceSubmitted   Evidence[]            @relation("EvidenceActor")
   evidenceVerified    Evidence[]            @relation("EvidenceVerifier")
   opportunityAssessments OpportunityAssessment[] @relation("AssessmentAssessor")
+  // 2026-12-31 M4: briefs, applications and build projects.
+  briefsCreated       Brief[]               @relation("BriefCreator")
+  briefsConfirmed     Brief[]               @relation("BriefConfirmer")
+  briefVersionsCreated BriefVersion[]       @relation("BriefVersionCreator")
+  buildApplications   BuildApplication[]    @relation("ApplicationApplicant")
+  applicationDecisions BuildApplication[]   @relation("ApplicationDecider")
+  buildProjects       BuildProject[]        @relation("ProjectBuilder")
+  projectStatusChanges BuildProjectStatusHistory[] @relation("ProjectStatusActor")
 
   @@map("app_users")
 }
@@ -211,6 +219,8 @@ model Wish {
   idempotencyKeys     IdempotencyKey[]
   evidence            Evidence[]
   opportunityAssessments OpportunityAssessment[]
+  // 2026-12-31 M4: one brief per wish; applications/projects are scoped through the brief.
+  brief               Brief?
 
   @@index([ownerUserId, createdAt(sort: Desc)])
   @@index([workspaceId, createdAt(sort: Desc)])
@@ -297,4 +307,111 @@ model OpportunityAssessment {
   @@unique([wishId, version])
   @@index([wishId, version(sort: Desc)])
   @@map("opportunity_assessments")
+}
+
+// 2026-12-31 M4 (ADR-0006): Brief, versioned content, build applications and projects.
+model Brief {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  wishId           String              @unique @map("wish_id") @db.Uuid
+  title            String
+  status           String              @default("draft")
+  visibility       String              @default("private")
+  currentVersion   Int                 @default(0) @map("current_version")
+  confirmedVersion Int?                @map("confirmed_version")
+  confirmedBy      String?             @map("confirmed_by") @db.Uuid
+  confirmedAt      DateTime?           @map("confirmed_at") @db.Timestamptz(6)
+  createdBy        String              @map("created_by") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  wish             Wish                @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  creator          AppUser             @relation("BriefCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  confirmer        AppUser?            @relation("BriefConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  versions         BriefVersion[]
+  applications     BuildApplication[]
+  projects         BuildProject[]
+
+  @@index([status, visibility])
+  @@map("briefs")
+}
+
+model BriefVersion {
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  briefId                String   @map("brief_id") @db.Uuid
+  version                Int
+  problemContext         String   @map("problem_context")
+  targetUsers            String   @map("target_users")
+  goals                  String
+  mvpScope               Json     @map("mvp_scope") @db.JsonB
+  nonGoals               Json     @map("non_goals") @db.JsonB
+  userScenarios          Json     @map("user_scenarios") @db.JsonB
+  functionalRequirements Json     @map("functional_requirements") @db.JsonB
+  acceptanceCriteria     Json     @map("acceptance_criteria") @db.JsonB
+  risks                  Json     @db.JsonB
+  referenceLinks         Json     @default("[]") @map("reference_links") @db.JsonB
+  openQuestions          Json     @default("[]") @map("open_questions") @db.JsonB
+  evidenceSummary        Json     @default("{}") @map("evidence_summary") @db.JsonB
+  createdBy              String   @map("created_by") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  brief                  Brief    @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  creator                AppUser  @relation("BriefVersionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([briefId, version])
+  @@map("brief_versions")
+}
+
+model BuildApplication {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  briefId           String    @map("brief_id") @db.Uuid
+  applicantUserId   String    @map("applicant_user_id") @db.Uuid
+  proposal          String
+  estimatedDuration String?   @map("estimated_duration")
+  portfolioUrls     Json      @default("[]") @map("portfolio_urls") @db.JsonB
+  status            String    @default("pending")
+  decisionBy        String?   @map("decision_by") @db.Uuid
+  decisionReason    String?   @map("decision_reason")
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  brief             Brief     @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  applicant         AppUser   @relation("ApplicationApplicant", fields: [applicantUserId], references: [id], onDelete: Restrict)
+  decider           AppUser?  @relation("ApplicationDecider", fields: [decisionBy], references: [id], onDelete: Restrict)
+  project           BuildProject?
+
+  @@unique([briefId, applicantUserId])
+  @@index([briefId, status, createdAt(sort: Desc)])
+  @@map("build_applications")
+}
+
+model BuildProject {
+  id            String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  briefId       String                      @map("brief_id") @db.Uuid
+  applicationId String?                     @unique @map("application_id") @db.Uuid
+  title         String
+  builderUserId String                      @map("builder_user_id") @db.Uuid
+  status        String                      @default("in_progress")
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  brief         Brief                       @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  application   BuildApplication?           @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  builder       AppUser                     @relation("ProjectBuilder", fields: [builderUserId], references: [id], onDelete: Restrict)
+  statusHistory BuildProjectStatusHistory[]
+
+  @@index([briefId, status, createdAt(sort: Desc)])
+  @@index([builderUserId, status])
+  @@map("build_projects")
+}
+
+model BuildProjectStatusHistory {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  buildProjectId String       @map("build_project_id") @db.Uuid
+  fromStatus     String?      @map("from_status")
+  toStatus       String       @map("to_status")
+  actorUserId    String       @map("actor_user_id") @db.Uuid
+  reason         String?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  project        BuildProject @relation(fields: [buildProjectId], references: [id], onDelete: Cascade)
+  actor          AppUser      @relation("ProjectStatusActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([buildProjectId, createdAt(sort: Desc)])
+  @@map("build_project_status_history")
 }

@@ -1,23 +1,30 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.2.0
+  version: 1.3.0
   description: |-
     API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
 
-    Implementation status (M3 checkpoint, 2026-12-31):
+    Implementation status (M4 checkpoint, 2026-12-31):
     - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, the M2
       Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
-      `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), and the M3 paths
+      `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), the M3 paths
       (`/wishes/{wishId}/evidence`, `/wishes/{wishId}/evidence/{evidenceId}/verification`,
       `/wishes/{wishId}/transition`, `/wishes/{wishId}/readiness`,
-      `/wishes/{wishId}/assessment`, `/wishes/{wishId}/history`, `/moderation/wishes`).
+      `/wishes/{wishId}/assessment`, `/wishes/{wishId}/history`, `/moderation/wishes`), and the
+      M4 paths (`/wishes/{wishId}/brief`, `.../brief/confirm|publish|unpublish|export`,
+      `/briefs/{briefId}/applications`, `/briefs/{briefId}/applications/{applicationId}/decision`,
+      `/public/build-opportunities`, `/public/build-opportunities/{briefId}`, `/build-projects`,
+      `/build-projects/{projectId}`).
     - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
-    - Only `POST /wishes/{wishId}/briefs` and all `/builder/*`, `/briefs/*`,
-      `/build-projects/*`, `/deliveries/*` paths remain UNIMPLEMENTED future drafts
-      (M4–M5) and are not served by the current application.
-    - `build_ready` remains hard-gated until M4 delivers a confirmed public Brief (ADR-0001 #6, ADR-0005).
+    - Only `/build-projects/{projectId}/updates`, `/build-projects/{projectId}/deliveries`,
+      `/deliveries/{deliveryId}/feedback` and `/deliveries/{deliveryId}/review` remain
+      UNIMPLEMENTED future drafts (M5–M6) and are not served by the current application.
+    - `build_ready` now evaluates ReadinessPolicy `m4-v1`: a confirmed, public current Brief of a
+      public non-archived Wish satisfies the hard precondition `brief_not_confirmed_public`; a
+      Moderator exception may waive only waivable gaps (never the hard preconditions).
+    - `building` is entered only by accepting a build application, never via `/transition`.
     - Errors always use `ApiError` (`error.code`, `error.message`, `error.requestId`) and
       never include stack traces, SQL, or private Wish content. Unauthenticated requests to
       protected endpoints return 401; resources the actor cannot see return an indistinguishable 404.
@@ -33,6 +40,7 @@ tags:
   - name: Validation
   - name: Moderation
   - name: Briefs
+  - name: Build Opportunities
   - name: Builder
   - name: Deliveries
   - name: Workspaces
@@ -466,22 +474,30 @@ paths:
     post:
       tags: [Wishes]
       operationId: transitionWish
-      summary: Execute a controlled M3 state transition or triage action (implemented in M3)
+      summary: Execute a controlled M4 state transition or triage action (implemented in M3/M4)
       description: |
-        Strict body; PATCH `status` remains rejected with 400 `VALIDATION_ERROR`. Allowed M3 graph (PRD §6.1):
+        Strict body; PATCH `status` remains rejected with 400 `VALIDATION_ERROR`. Allowed M4 graph:
         `submitted -> triage | archived`, `triage -> validating | needs_info | not_now | archived`,
         `needs_info -> triage | validating | archived`, `validating -> validated | not_now | needs_info | archived`,
-        `validated -> archived`, `not_now -> triage | archived`, `archived -> triage` (restore).
-        Any other pair (e.g. `submitted -> validating` skip, `validating -> triage` rollback, `submitted -> not_now`,
-        or M4/M5 targets `brief_draft`, `build_ready` via graph, `building`, `shipped`, `adopted`) returns
-        409 `WISH_STATE_CONFLICT`. Exception: `build_ready` target always evaluates `ReadinessPolicy` (`m3-v1`)
-        and returns 409 `BUILD_READINESS_BLOCKED` with `details.missingConditions` while Brief hard preconditions
-        are unmet (M3: always unmet, exceptions cannot waive hard preconditions per ADR-0001 #6).
+        `validated -> brief_draft | archived`, `brief_draft -> validated | build_ready | archived`,
+        `build_ready -> archived`, `building -> archived`, `not_now -> triage | archived`, `archived -> triage` (restore).
+        Any other pair (e.g. `submitted -> validating` skip, `validated -> build_ready` skip,
+        `validating -> triage` rollback, `building -> ...` other than `archived`, or M5 targets
+        `shipped`/`adopted`) returns 409 `WISH_STATE_CONFLICT`. `building` is entered only by
+        accepting a build application. `build_ready` target always evaluates `ReadinessPolicy`
+        (`m4-v1`): missing hard preconditions (including `brief_not_confirmed_public`) or missing
+        waivable conditions without a Moderator exception return 409 `BUILD_READINESS_BLOCKED`
+        with `details.missingConditions` and `details.waivableMissingConditions`; the source
+        status must be `brief_draft` (no skipping). A blocking exception request also writes the
+        `wish.build_ready_exception_blocked` audit entry.
         Reason (trim 1–500) is required for `needs_info`, `not_now`, `/transition` archive, `archived -> triage`
         restore, all pure Moderator public-governance transitions, and `exceptionApproved = true`.
-        `exceptionApproved: true` requires `actor.isPlatformModerator` (otherwise 403 `WISH_ACTION_FORBIDDEN`)
-        and non-`build_ready` targets reject `exceptionApproved: true` with 400. Non-M3-graph `archived` via
-        `/transition` is distinct from M2 `/archive` (M2 `/archive` still only allows `submitted -> archived`).
+        `exceptionApproved: true` requires `actor.isPlatformModerator` (otherwise 403 `WISH_ACTION_FORBIDDEN`),
+        non-`build_ready` targets reject `exceptionApproved: true` with 400, and hard preconditions can
+        never be waived. Successful `build_ready` transitions store `exceptionApproved` (whether the
+        exception was actually used) in history and audit (`policyVersion: m4-v1`, `exceptionApproved`).
+        Non-M4-graph `archived` via `/transition` is distinct from M2 `/archive` (M2 `/archive` still only
+        allows `submitted -> archived`).
         Permissions: `canManageWish` (personal creator; workspace Owner/Admin or still-member creator) for
         non-restore transitions (others who can view get 403); restore `archived -> triage` additionally
         requires personal creator or workspace Owner/Admin (plain workspace members get 403, even if creator);
@@ -520,12 +536,16 @@ paths:
     get:
       tags: [Validation]
       operationId: getWishReadiness
-      summary: Evaluate versioned ReadinessPolicy preconditions (implemented in M3)
+      summary: Evaluate versioned ReadinessPolicy preconditions (implemented in M3/M4)
       description: |
-        Policy version `m3-v1`. Allowed for `canManageWish` or platform Moderator on a public Wish;
+        Policy version `m4-v1`. Allowed for `canManageWish` or platform Moderator on a public Wish;
         other visible users 403, invisible users 404. Returns structured `missingConditions` and per-check
         `satisfied`/`waivable` flags (`waivable = false` marks non-waivable hard preconditions such as
-        confirmed public Brief and public consent).
+        `brief_not_confirmed_public` and `public_consent_missing`). `mvp_scope_missing` and
+        `acceptance_criteria_missing` are computed from the Brief's current version (MVP scope non-empty,
+        every acceptance criterion has Given/When/Then of at least 2 characters); a Brief is a public
+        opportunity only when its status is `published`, visibility `public`, and `confirmedVersion`
+        equals `currentVersion` on a public non-archived Wish.
       parameters:
         - $ref: '#/components/parameters/WishId'
       responses:
@@ -672,88 +692,349 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-  /wishes/{wishId}/briefs:
-    post:
+  /wishes/{wishId}/brief:
+    get:
       tags: [Briefs]
-      operationId: createBrief
-      summary: Create a build-ready brief draft [UNIMPLEMENTED M4 draft]
+      operationId: getWishBrief
+      summary: Read the current Brief for a Wish (implemented in M4)
+      description: |
+        Returns the Brief with its current content and version summaries, or `brief: null` when no
+        Brief exists yet. Allowed only for `canManageWish`. Platform Moderators never manage Briefs:
+        on a public, non-archived Wish they receive 403 `WISH_ACTION_FORBIDDEN`; every other
+        invisible case returns 404 `WISH_NOT_FOUND`. Non-managers who can view the Wish get 403.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Brief or null
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [brief]
+                properties:
+                  brief:
+                    anyOf:
+                      - $ref: '#/components/schemas/Brief'
+                      - type: 'null'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Briefs]
+      operationId: saveWishBrief
+      summary: Save a new immutable Brief version draft (implemented in M4)
+      description: |
+        Strict `BriefContent`. Creates the Brief on first save (status `draft`, visibility `private`,
+        `currentVersion: 1`) or appends a new immutable `brief_versions` row (capped at 50 versions;
+        exceeding it returns 409). Drafts may be incomplete; completeness is enforced on confirm and
+        publish. The Wish must be non-archived and in `validated` or `brief_draft` (otherwise 409
+        `BRIEF_STATE_CONFLICT`). Saving a new version does not auto-confirm it. Writes `brief.created`
+        or `brief.version_created` audit in the same transaction.
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/BriefCreate' }
-      responses:
-        '201':
-          description: Brief created
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Brief' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-  /builder/opportunities:
-    get:
-      tags: [Builder]
-      operationId: listBuildOpportunities
-      security: []
-      summary: List public confirmed build opportunities [UNIMPLEMENTED M4 draft]
-      parameters:
-        - in: query
-          name: q
-          schema: { type: string }
-        - in: query
-          name: category
-          schema: { type: string }
-        - in: query
-          name: page
-          schema: { type: integer, minimum: 1, default: 1 }
+            schema: { $ref: '#/components/schemas/BriefContent' }
       responses:
         '200':
-          description: Opportunities
+          description: Saved Brief
           content:
             application/json:
               schema:
                 type: object
+                additionalProperties: false
+                required: [brief]
+                properties:
+                  brief: { $ref: '#/components/schemas/Brief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/brief/confirm:
+    post:
+      tags: [Briefs]
+      operationId: confirmWishBrief
+      summary: Confirm the current Brief version (implemented in M4)
+      description: |
+        Body must be an empty JSON object `{}` (strict). Requires an existing Brief; confirming an
+        already-current version is idempotent, confirming a published Brief returns 409. The current
+        version must be complete (`findBriefCompletenessIssues` empty, otherwise 400 `VALIDATION_ERROR`
+        with `details.issues`). Sets `confirmedVersion = currentVersion`, `confirmedBy`, `confirmedAt`
+        and writes `brief.confirmed` audit.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BriefActionInput' }
+      responses:
+        '200':
+          description: Confirmed Brief
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [brief]
+                properties:
+                  brief: { $ref: '#/components/schemas/Brief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/brief/publish:
+    post:
+      tags: [Briefs]
+      operationId: publishWishBrief
+      summary: Publish a confirmed Brief as a public build opportunity (implemented in M4)
+      description: |
+        Body `{}`. Already-published confirmed Briefs are returned idempotently. Otherwise requires a
+        complete, confirmed current version (409 if unconfirmed), a Wish in `brief_draft` (409 otherwise),
+        and a public Wish with consent and no archive (409 otherwise). Sets status `published` and
+        visibility `public`; writes `brief.published` audit. Only a published + public + confirmed-current
+        Brief on a public, non-archived Wish in `build_ready` appears in public build opportunities.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BriefActionInput' }
+      responses:
+        '200':
+          description: Published Brief
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [brief]
+                properties:
+                  brief: { $ref: '#/components/schemas/Brief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/brief/unpublish:
+    post:
+      tags: [Briefs]
+      operationId: unpublishWishBrief
+      summary: Withdraw a public Brief back to a private draft (implemented in M4)
+      description: |
+        Body `{}`. Idempotent for a private draft. Rejected with 409 `BRIEF_STATE_CONFLICT` once the
+        Wish has reached `build_ready`, `building`, `shipped` or `adopted` (the published Brief is locked
+        from `build_ready` onward). Resets status to `draft` and visibility to `private`; writes `brief.unpublished`.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BriefActionInput' }
+      responses:
+        '200':
+          description: Private draft Brief
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [brief]
+                properties:
+                  brief: { $ref: '#/components/schemas/Brief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/brief/export:
+    get:
+      tags: [Briefs]
+      operationId: exportWishBriefMarkdown
+      summary: Export the current Brief version as Markdown (implemented in M4)
+      description: |
+        Manager-only (`canManageWish`). Returns the current version rendered as Markdown
+        (`text/markdown; charset=utf-8`) with `Content-Disposition: attachment; filename="brief-{publicRef}-v{version}.md"`
+        and `Cache-Control: no-store`. Never includes emails, user IDs, workspace IDs or other private
+        identifiers; includes only the public reference, Brief content, status/confirmation markers,
+        the evidence summary counts and a generation timestamp.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Markdown Brief export
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: 'attachment; filename="brief-{publicRef}-v{version}.md"'
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            text/markdown:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /public/build-opportunities:
+    get:
+      tags: [Build Opportunities]
+      operationId: listPublicBuildOpportunities
+      security: []
+      summary: List public confirmed build opportunities (implemented in M4)
+      description: |
+        Anonymous. Server-enforced visibility predicate: Brief `status = 'published'`, visibility
+        `public`, `confirmed_version = current_version`, `confirmed_at IS NOT NULL`; Wish `visibility = 'public'`,
+        `archived_at IS NULL`, `status = 'build_ready'`, `public_consent_at`
+        not null. `q` (max 120) performs escaped ILIKE over Brief title, Brief problem context, Wish title
+        and Wish problem statement (whitespace-separated terms are ANDed); `category` filters by Wish
+        category key. Ordered by Brief `updatedAt` DESC, `id` DESC. `total` uses the same WHERE clause.
+        Strict query validation rejects unknown parameters with 400.
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: category
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]{1,40}$' }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Public build opportunity page
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, limit, total]
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/Opportunity' }
-                  page: { type: integer }
+                    items: { $ref: '#/components/schemas/PublicOpportunitySummary' }
+                  page: { type: integer, minimum: 1 }
+                  limit: { type: integer, minimum: 1, maximum: 50 }
+                  total: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /public/build-opportunities/{briefId}:
+    get:
+      tags: [Build Opportunities]
+      operationId: getPublicBuildOpportunity
+      security: []
+      summary: Read one public build opportunity (implemented in M4)
+      description: |
+        Anonymous. Returns the current public Brief content plus a real-time `evidenceSummary`. A
+        non-UUID Brief id, an unpublished/unconfirmed/archived Brief or a Wish that is not public or
+        not in `build_ready` (including once it moved to `building`) all return the indistinguishable
+        404 `OPPORTUNITY_NOT_FOUND`.
+      parameters:
+        - $ref: '#/components/parameters/BriefId'
+      responses:
+        '200':
+          description: Public build opportunity detail
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [opportunity]
+                properties:
+                  opportunity: { $ref: '#/components/schemas/PublicOpportunityDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /briefs/{briefId}/applications:
+    get:
+      tags: [Builder]
+      operationId: listBriefApplications
+      summary: List applications for a Brief (manager only, implemented in M4)
+      description: |
+        Allowed only for the Wish manager (`canManageWish`), ordered by `createdAt` DESC, `id` DESC.
+        Platform Moderators receive 403 `WISH_ACTION_FORBIDDEN` on public non-archived Wishes and 404
+        otherwise; other invisible cases return 404 `BRIEF_NOT_FOUND`. Applicants see only their own
+        application through the authenticated pages; there is no public listing of applicants.
+      parameters:
+        - $ref: '#/components/parameters/BriefId'
+      responses:
+        '200':
+          description: Applications for this Brief
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BuildApplication' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Builder]
       operationId: applyToBrief
-      summary: Apply to build a brief [UNIMPLEMENTED M4 draft]
+      summary: Apply to build a Brief (implemented in M4)
+      description: |
+        Authenticated non-owner applicants only. The Brief must be a visible public opportunity
+        (otherwise 404 `OPPORTUNITY_NOT_FOUND`), its Wish must be in `build_ready` or `building`
+        (otherwise 409 `OPPORTUNITY_NOT_OPEN`), and the Wish owner cannot apply to their own Brief
+        (403 `BUILD_ACTION_FORBIDDEN`). At most one application per applicant per Brief (409
+        `APPLICATION_DUPLICATE`). A pending application does not change the Wish status and creates no
+        project; writes `build_application.submitted` audit. Portfolio URLs must be http/https (max 5).
       parameters:
         - $ref: '#/components/parameters/BriefId'
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [proposal]
-              properties:
-                proposal: { type: string, minLength: 30, maxLength: 5000 }
-                estimatedDuration: { type: string, maxLength: 120 }
-                portfolioUrls:
-                  type: array
-                  maxItems: 5
-                  items: { type: string, format: uri }
+            schema: { $ref: '#/components/schemas/BuildApplicationCreate' }
       responses:
         '201':
-          description: Application submitted (not yet accepted)
+          description: Application submitted (pending; no project created yet)
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BuildApplication' }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [application]
+                properties:
+                  application: { $ref: '#/components/schemas/BuildApplication' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
   /briefs/{briefId}/applications/{applicationId}/decision:
     post:
       tags: [Builder]
       operationId: decideBuildApplication
-      summary: Accept or reject an application before creating a build project [UNIMPLEMENTED M4 draft]
+      summary: Accept or reject a pending application (implemented in M4)
+      description: |
+        Manager-only (`canManageWish`, Wish row locked first). Only `pending` applications can be
+        decided (otherwise 409 `APPLICATION_NOT_PENDING`). `reject` requires a trimmed `reason`
+        (2–2000 chars, enforced by schema) and only updates the application + writes
+        `build_application.decided` audit. `accept` requires the Wish to be `build_ready` or `building`
+        (otherwise 409 `BRIEF_STATE_CONFLICT`) and atomically: marks the application `accepted`, creates
+        the `in_progress` build project (one per accepted application), inserts its first status-history
+        row (`NULL -> in_progress`), moves the Wish from `build_ready` to `building` with Wish history
+        and `wish.transitioned` audit (`trigger: application_accepted`), and writes `build_project.created`
+        and `build_application.decided` audits — all in ONE transaction. Multiple applications for the
+        same Brief may each be accepted, creating separate projects.
       parameters:
         - $ref: '#/components/parameters/BriefId'
         - name: applicationId
@@ -764,22 +1045,75 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [applicationId, decision]
-              properties:
-                applicationId: { type: string, format: uuid }
-                decision: { type: string, enum: [accept, reject] }
-                reason: { type: string, maxLength: 2000 }
+            schema: { $ref: '#/components/schemas/ApplicationDecision' }
       responses:
         '200':
-          description: Decision recorded
+          description: Decision recorded (accept returns the created project)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [application]
+                properties:
+                  application: { $ref: '#/components/schemas/BuildApplication' }
+                  project: { $ref: '#/components/schemas/BuildProject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /build-projects:
+    get:
+      tags: [Builder]
+      operationId: listMyBuildProjects
+      summary: List build projects where the caller is the builder (implemented in M4)
+      description: Authenticated. Returns only projects with `builder_user_id = actor.id`, ordered by `updatedAt` DESC, `id` DESC.
+      responses:
+        '200':
+          description: Caller's build projects
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BuildProject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /build-projects/{projectId}:
+    get:
+      tags: [Builder]
+      operationId: getBuildProject
+      summary: Read a build project (builder or Wish manager, implemented in M4)
+      description: Authenticated. Visible only to the project builder or the Wish manager; everyone else, including invalid ids, receives 404 `PROJECT_NOT_FOUND`.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Build project
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [project]
+                properties:
+                  project: { $ref: '#/components/schemas/BuildProject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /build-projects/{projectId}/updates:
     post:
       tags: [Builder]
       operationId: addBuildUpdate
-      summary: Add progress update [UNIMPLEMENTED M4/M5 draft]
+      summary: Add progress update [UNIMPLEMENTED M5 draft]
       parameters:
         - name: projectId
           in: path
@@ -1620,13 +1954,13 @@ components:
       additionalProperties: false
       required: [toStatus]
       properties:
-        toStatus: { $ref: '#/components/schemas/WishStatus', description: Any WishStatus value is syntactically valid; transitions outside the M3 graph return 409 WISH_STATE_CONFLICT. }
+        toStatus: { $ref: '#/components/schemas/WishStatus', description: Any WishStatus value is syntactically valid; transitions outside the M4 graph return 409 WISH_STATE_CONFLICT. `building` is entered only by accepting an application. }
         reason: { type: string, maxLength: 500 }
         categoryKey:
           type: [string, 'null']
           pattern: '^[a-z][a-z0-9_]{1,40}$'
           description: Optional category change in the same transaction; must be an active category when non-null. Omit to keep current category; null clears it.
-        exceptionApproved: { type: boolean, default: false, description: Only platform Moderators may pass true (target must be build_ready; reason required). }
+        exceptionApproved: { type: boolean, default: false, description: Only platform Moderators may pass true; target must be build_ready (reason required). Cannot waive hard preconditions. }
     WishStatusHistoryItem:
       type: object
       additionalProperties: false
@@ -1737,62 +2071,224 @@ components:
       additionalProperties: false
       required: [policyVersion, ready, missingConditions, checks]
       properties:
-        policyVersion: { type: string, const: m3-v1 }
-        ready: { type: boolean, description: True only when ALL non-waivable hard preconditions hold (and all waivable ones satisfied or waived in the policy). M3 always false because Brief hard precondition is unmet. }
+        policyVersion: { type: string, const: m4-v1 }
+        ready: { type: boolean, description: True only when ALL hard preconditions hold and all waivable conditions are satisfied (a Moderator exception can waive waivable gaps at transition time, never hard preconditions). }
         missingConditions:
           type: array
           items: { $ref: '#/components/schemas/ReadinessConditionCode' }
         checks:
           type: array
           items: { $ref: '#/components/schemas/ReadinessCheck' }
-    BriefCreate:
+    BriefActionInput:
       type: object
-      required: [title, problemContext, targetUsers, goals, mvpScope, nonGoals, acceptanceCriteria]
-      properties:
-        title: { type: string, maxLength: 180 }
-        problemContext: { type: string, minLength: 20 }
-        targetUsers: { type: string }
-        goals: { type: string }
-        mvpScope: { type: array, minItems: 1, items: { type: string } }
-        nonGoals: { type: array, minItems: 1, items: { type: string } }
-        userScenarios: { type: array, items: { type: string } }
-        functionalRequirements: { type: array, items: { type: string } }
-        acceptanceCriteria: { type: array, minItems: 1, items: { type: string } }
-        risks: { type: array, items: { type: string } }
-        visibility: { type: string, enum: [private, public], default: private }
-    Brief:
+      additionalProperties: false
+      properties: {}
+      description: Empty strict JSON object for confirm/publish/unpublish.
+    AcceptanceCriterion:
       type: object
-      required: [id, title, status, visibility, currentVersion]
+      additionalProperties: false
+      required: [given, when, then]
       properties:
-        id: { type: string, format: uuid }
-        title: { type: string }
-        status: { type: string, enum: [draft, ready, published, archived] }
-        visibility: { type: string, enum: [private, public] }
-        currentVersion: { type: integer }
+        given: { type: string, maxLength: 500 }
+        when: { type: string, maxLength: 500 }
+        then: { type: string, maxLength: 500 }
+    ReferenceLink:
+      type: object
+      additionalProperties: false
+      required: [label, url]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120 }
+        url: { type: [string, 'null'], maxLength: 500, description: Only http/https URLs are accepted on input; null when omitted. }
+    BriefContent:
+      type: object
+      additionalProperties: false
+      required: [title, problemContext, targetUsers, goals, mvpScope, nonGoals, userScenarios, functionalRequirements, acceptanceCriteria, risks, referenceLinks, openQuestions]
+      description: Strict Brief input. Lists are trimmed, non-empty items; mvpScope/nonGoals max 20 items (2–300 chars), scenarios max 20 (5–500), functionalRequirements max 30 (2–500), acceptanceCriteria max 20, risks max 20, referenceLinks max 20, openQuestions max 20 (max 500). Drafts may be incomplete; confirm/publish enforce completeness.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 140 }
+        problemContext: { type: string, maxLength: 4000 }
+        targetUsers: { type: string, maxLength: 2000 }
+        goals: { type: string, maxLength: 2000 }
+        mvpScope:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 2, maxLength: 300 }
+        nonGoals:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 2, maxLength: 300 }
+        userScenarios:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 5, maxLength: 500 }
+        functionalRequirements:
+          type: array
+          maxItems: 30
+          items: { type: string, minLength: 2, maxLength: 500 }
+        acceptanceCriteria:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AcceptanceCriterion' }
+        risks:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 2, maxLength: 500 }
+        referenceLinks:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/ReferenceLink' }
+        openQuestions:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 2, maxLength: 500 }
+    BriefContentDto:
+      type: object
+      additionalProperties: false
+      required: [problemContext, targetUsers, goals, mvpScope, nonGoals, userScenarios, functionalRequirements, acceptanceCriteria, risks, referenceLinks, openQuestions]
+      description: Current Brief version content (title is carried on Brief itself).
+      properties:
         problemContext: { type: string }
         targetUsers: { type: string }
         goals: { type: string }
         mvpScope: { type: array, items: { type: string } }
         nonGoals: { type: array, items: { type: string } }
-        acceptanceCriteria: { type: array, items: { type: string } }
-    Opportunity:
+        userScenarios: { type: array, items: { type: string } }
+        functionalRequirements: { type: array, items: { type: string } }
+        acceptanceCriteria:
+          type: array
+          items: { $ref: '#/components/schemas/AcceptanceCriterion' }
+        risks: { type: array, items: { type: string } }
+        referenceLinks:
+          type: array
+          items: { $ref: '#/components/schemas/ReferenceLink' }
+        openQuestions: { type: array, items: { type: string } }
+    BriefVersionSummary:
       type: object
+      additionalProperties: false
+      required: [version, createdAt, isCurrent, confirmed]
+      properties:
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        isCurrent: { type: boolean }
+        confirmed: { type: boolean }
+    Brief:
+      type: object
+      additionalProperties: false
+      required: [id, wishId, title, status, visibility, currentVersion, confirmedVersion, confirmedAt, createdAt, updatedAt, content, versions]
+      description: Explicit 12-field Brief DTO. Never contains creator/confirmer user IDs or emails.
+      properties:
+        id: { type: string, format: uuid }
+        wishId: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [draft, published, archived] }
+        visibility: { type: string, enum: [private, public] }
+        currentVersion: { type: integer, minimum: 0 }
+        confirmedVersion: { type: [integer, 'null'], minimum: 1 }
+        confirmedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        content: { $ref: '#/components/schemas/BriefContentDto' }
+        versions:
+          type: array
+          items: { $ref: '#/components/schemas/BriefVersionSummary' }
+    PublicOpportunitySummary:
+      type: object
+      additionalProperties: false
+      required: [briefId, wishPublicRef, wishSlug, title, summary, categoryKey, categoryLabel, tags, version, publishedAt]
+      description: Explicit 10-field public opportunity summary. Never exposes owner, workspace, emails or internal IDs beyond the Brief id.
       properties:
         briefId: { type: string, format: uuid }
-        publicRef: { type: string }
+        wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        wishSlug: { type: string }
         title: { type: string }
         summary: { type: string }
-        category: { type: string }
-        evidenceSummary: { type: object, additionalProperties: true }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags: { type: array, items: { type: string } }
+        version: { type: integer, minimum: 1 }
+        publishedAt: { type: string, format: date-time }
+    PublicOpportunityDetail:
+      type: object
+      additionalProperties: false
+      required: [briefId, wishPublicRef, wishSlug, title, problemContext, targetUsers, goals, mvpScope, nonGoals, userScenarios, functionalRequirements, acceptanceCriteria, risks, referenceLinks, openQuestions, version, evidenceSummary, publishedAt]
+      description: Explicit 18-field public opportunity detail with a real-time evidence summary (no private fields, no Brief status internals).
+      properties:
+        briefId: { type: string, format: uuid }
+        wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        wishSlug: { type: string }
+        title: { type: string }
+        problemContext: { type: string }
+        targetUsers: { type: string }
+        goals: { type: string }
         mvpScope: { type: array, items: { type: string } }
-        acceptanceCriteria: { type: array, items: { type: string } }
+        nonGoals: { type: array, items: { type: string } }
+        userScenarios: { type: array, items: { type: string } }
+        functionalRequirements: { type: array, items: { type: string } }
+        acceptanceCriteria:
+          type: array
+          items: { $ref: '#/components/schemas/AcceptanceCriterion' }
+        risks: { type: array, items: { type: string } }
+        referenceLinks:
+          type: array
+          items: { $ref: '#/components/schemas/ReferenceLink' }
+        openQuestions: { type: array, items: { type: string } }
+        version: { type: integer, minimum: 1 }
+        evidenceSummary: { $ref: '#/components/schemas/PublicEvidenceSummary' }
+        publishedAt: { type: string, format: date-time }
+    BuildApplicationCreate:
+      type: object
+      additionalProperties: false
+      required: [proposal]
+      properties:
+        proposal: { type: string, minLength: 30, maxLength: 5000 }
+        estimatedDuration: { type: string, maxLength: 120 }
+        portfolioUrls:
+          type: array
+          maxItems: 5
+          items: { type: string, minLength: 8, maxLength: 500, description: Only http/https URLs. }
+    ApplicationDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      description: Strict body. `reason` (2–2000 chars) is mandatory when decision is `reject`; `applicationId` is taken from the path only.
+      properties:
+        decision: { type: string, enum: [accept, reject] }
+        reason: { type: string, minLength: 2, maxLength: 2000 }
     BuildApplication:
       type: object
+      additionalProperties: false
+      required: [id, briefId, proposal, estimatedDuration, portfolioUrls, status, decisionReason, decidedAt, createdAt, updatedAt, applicantDisplayName, projectId]
+      description: Explicit 12-field application DTO. Never includes applicant email or user id.
       properties:
         id: { type: string, format: uuid }
         briefId: { type: string, format: uuid }
+        proposal: { type: string }
+        estimatedDuration: { type: [string, 'null'] }
+        portfolioUrls: { type: array, items: { type: string } }
         status: { type: string, enum: [pending, accepted, rejected, withdrawn] }
+        decisionReason: { type: [string, 'null'] }
+        decidedAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        applicantDisplayName: { type: string }
+        projectId: { type: [string, 'null'], format: uuid }
+    BuildProject:
+      type: object
+      additionalProperties: false
+      required: [id, briefId, applicationId, title, status, builderUserId, builderDisplayName, wishPublicRef, wishSlug, createdAt, updatedAt]
+      description: Explicit 11-field project DTO.
+      properties:
+        id: { type: string, format: uuid }
+        briefId: { type: string, format: uuid }
+        applicationId: { type: [string, 'null'], format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [open, application_pending, in_progress, submitted, accepted, rejected, withdrawn, stalled, reopened, cancelled], description: M4 creates projects in `in_progress` only. }
+        builderUserId: { type: string, format: uuid }
+        builderDisplayName: { type: string }
+        wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        wishSlug: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     DeliveryCreate:
       type: object
       required: [summary]

@@ -302,8 +302,11 @@ export function WishGovernancePanel({
         {transitions.length === 0 ? (
           <p className="mt-2 text-xs leading-5 text-muted">
             当前状态下没有可执行的转换。
-            {status === "validated"
-              ? "（进入 Brief 起草与「待建造」属于 M4，尚未开放。）"
+            {status === "building"
+              ? "（交付与采用属于后续里程碑 M5，当前尚未开放。）"
+              : null}
+            {status === "shipped" || status === "adopted"
+              ? "（后续里程碑 M5 的流转尚未开放。）"
               : null}
           </p>
         ) : (
@@ -358,8 +361,8 @@ export function WishGovernancePanel({
           </>
         )}
         <p className="mt-3 text-xs leading-5 text-muted">
-          Brief
-          起草、待建造、建造与交付属于后续里程碑（M4–M5），当前服务端会拒绝直接进入，不会跳过确定性阶段。
+          Brief 起草、待建造与建造已按 M4
+          开放（待建造需通过准入检查；建造由接受承接申请自动进入）；交付与采用（M5）仍按里程碑边界等待，不会跳过确定性阶段。
         </p>
         {transitionError ? (
           <Notice tone="error" className="mt-3">
@@ -387,9 +390,9 @@ export function WishGovernancePanel({
             <Badge variant="neutral">策略 {readiness.policyVersion}</Badge>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-muted">
-            M3
-            阶段只能推进到「已验证」；本清单用于判断证据与描述是否达到人工放行标准。「待建造」需等
-            M4 的公开 Brief 完成后才会开放。
+            本清单由版本化策略基于需求字段、证据、公开授权与当前 Brief
+            计算。平台审核员可对可豁免项写明理由例外放行；「公开授权」与「Brief
+            已确认且公开」为硬前提，不可豁免。
           </p>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2">
             {readiness.checks.map((check) => {

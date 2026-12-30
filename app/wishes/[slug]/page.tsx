@@ -10,6 +10,7 @@ import { PublicWishParticipation } from "@/components/wish/public-wish-participa
 import { AppError } from "@/lib/http/errors";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { getActor } from "@/modules/auth/actor";
+import { findPublicOpportunityBriefForWish } from "@/modules/brief/application/opportunity-queries";
 import { getPublicWishBySlug } from "@/modules/wish/application/wish-queries";
 import type { PublicWishDetail } from "@/modules/wish/dto";
 
@@ -69,6 +70,9 @@ export default async function PublicWishDetailPage({
     notFound();
   }
 
+  // 2026-12-31 M4: link to the public build opportunity only when all M4 gates hold.
+  const opportunity = await findPublicOpportunityBriefForWish(internalRow.id);
+
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader actor={actor} />
@@ -96,6 +100,27 @@ export default async function PublicWishDetailPage({
           <PublicWishContentView wish={wish} headingLevel="h1" />
 
           <aside className="space-y-5 lg:sticky lg:top-24">
+            {opportunity ? (
+              <section
+                aria-label="公开建造机会"
+                data-testid="public-opportunity-link"
+                className="rounded-[22px] border border-green/30 bg-green-soft p-5 sm:p-6"
+              >
+                <p className="text-sm font-bold text-green">
+                  Brief 已确认并发布
+                </p>
+                <p className="mt-2 text-sm leading-6 text-ink/90">
+                  {opportunity.title}
+                </p>
+                <Link
+                  href={`/build-opportunities/${opportunity.briefId}`}
+                  className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-green px-4 text-sm font-bold text-white hover:bg-[#0f5a42]"
+                >
+                  查看建造机会并申请承接 →
+                </Link>
+              </section>
+            ) : null}
+
             <PublicWishParticipation
               wishId={internalRow.id}
               slug={wish.slug}

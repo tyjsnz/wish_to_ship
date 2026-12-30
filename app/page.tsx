@@ -59,7 +59,9 @@ const foundations = [
   "Auth.js 邮箱魔法链接登录与工作区角色权限",
   "结构化需求录入与显式公开同意（转私有立即下架）",
   "证据类型、授权范围、人工核验与公开去重摘要",
-  "受控状态流转（提交 → 分诊 → 验证 → 已验证）",
+  "受控状态流转（提交 → 分诊 → 验证 → 已验证 → Brief 起草中 → 待建造）",
+  "Brief 多版本草稿、确认、发布与 Markdown 导出",
+  "公开建造机会、承接申请与建造项目（申请不等于认领）",
   "五维机会评估（评级、理由、证据引用，版本追加）",
   "搜索、类别/标签筛选、跨工作区隔离与限流幂等",
 ] as const;
@@ -271,7 +273,7 @@ export default async function HomePage() {
         >
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
             <div>
-              <Badge variant="green">M1–M3 已落地 · 证据与验证</Badge>
+              <Badge variant="green">M1–M4 已落地 · 从证据到建造机会</Badge>
               <h2
                 id="current-stage-title"
                 className="mt-5 max-w-[620px] text-3xl leading-tight font-bold tracking-[-0.03em] sm:text-4xl"
@@ -281,9 +283,10 @@ export default async function HomePage() {
                 再让真实需求流动起来。
               </h2>
               <p className="mt-5 max-w-[610px] text-[15px] leading-7 text-muted">
-                身份、工作区与权限（M1）、公开需求市场与需求录入（M2），以及证据收集、人工核验、分诊流转与五维机会评估（M3）已经接入真实
-                PostgreSQL。Brief
-                与建造（M4）、交付与采用反馈（M5）仍按里程碑边界等待后续实现。
+                身份、工作区与权限（M1）、公开需求市场与需求录入（M2）、证据收集、人工核验、分诊流转与五维机会评估（M3），以及
+                Brief
+                起草/确认/发布、公开建造机会、承接申请与建造项目（M4）已经接入真实
+                PostgreSQL。交付审核、试用反馈与「已采用」（M5）仍按里程碑边界等待后续实现。
               </p>
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -308,27 +311,34 @@ export default async function HomePage() {
                 <p className="text-xs font-semibold tracking-[0.15em] text-lime">
                   当前阶段
                 </p>
-                <span className="font-mono text-sm text-white/60">M3</span>
+                <span className="font-mono text-sm text-white/60">M4</span>
               </div>
               <h3 className="mt-5 text-2xl leading-9 font-semibold">
-                证据、分诊与机会评估
+                Brief、公开建造机会与承接申请
               </h3>
               <ul className="mt-6 space-y-4 border-t border-white/15 pt-6 text-sm leading-6 text-white/78">
                 <li>新提交需求初始状态固定为「已提交」（submitted）</li>
                 <li>证据按类型与授权范围记录，人工核验后才计入公开摘要</li>
-                <li>受控流转：提交 → 分诊 → 验证中 → 已验证，不可跨级</li>
+                <li>
+                  受控流转：提交 → 分诊 → 验证中 → 已验证 → Brief 起草中 →
+                  待建造
+                </li>
+                <li>Brief 多版本保存，确认并公开后才展示为公开建造机会</li>
+                <li>
+                  承接申请不代表认领：负责人接受后才创建建造项目并转入建造中
+                </li>
                 <li>五维评估逐项保存评级、理由与证据引用，不合成黑盒分数</li>
               </ul>
               <p className="mt-8 border-t border-white/15 pt-5 text-xs leading-6 text-white/55">
-                公开
-                Brief（M4）与建造/交付（M5）尚未开放；公开页只展示需求提出者授权的问题字段与聚合证据计数，不公开证据正文或身份。
+                交付、试用反馈与「已采用」（M5）尚未开放；公开页只展示需求提出者授权的问题字段与聚合证据计数，不公开证据正文或身份。
               </p>
             </aside>
           </div>
         </section>
 
         <p className="mt-8 max-w-[820px] text-xs leading-6 text-muted">
-          页面只展示来自数据库中已确认公开记录的真实数量和内容；验证、Brief、建造与交付统计在对应里程碑开放前不会伪造。
+          页面只展示来自数据库中已确认公开记录的真实数量和内容；验证、Brief
+          与建造统计只反映真实记录，交付与采用反馈（M5）开放前不会伪造。
         </p>
       </main>
 

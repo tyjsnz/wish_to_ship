@@ -3,19 +3,20 @@ import { WISH_STATUSES, type WishStatus } from "../constants";
 import { wishStateConflict } from "../errors";
 import type { WishPolicySubject } from "./policy";
 
-// 2026-12-31 M3 (ADR-0005 §4, PRD §6.1): controlled transition graph — no skip-level, no implicit rollback.
-// brief_draft / build_ready are M4 entry points and are intentionally not reachable in M3.
+// 2026-12-31 M4 (ADR-0006 §2): controlled transition graph — no skip-level, no implicit rollback.
+// building is reached only atomically when a Wish manager accepts an application;
+// shipped / adopted remain M5-only targets.
 
-export const M3_TRANSITION_GRAPH: Record<WishStatus, readonly WishStatus[]> = {
+export const M4_TRANSITION_GRAPH: Record<WishStatus, readonly WishStatus[]> = {
   draft: [],
   submitted: ["triage", "archived"],
   triage: ["validating", "needs_info", "not_now", "archived"],
   needs_info: ["triage", "validating", "archived"],
   validating: ["validated", "not_now", "needs_info", "archived"],
-  validated: ["archived"],
-  brief_draft: [],
-  build_ready: [],
-  building: [],
+  validated: ["brief_draft", "archived"],
+  brief_draft: ["validated", "build_ready", "archived"],
+  build_ready: ["archived"],
+  building: ["archived"],
   shipped: [],
   adopted: [],
   not_now: ["triage", "archived"],
@@ -26,40 +27,39 @@ export function isWishStatusValue(value: string): value is WishStatus {
   return (WISH_STATUSES as readonly string[]).includes(value);
 }
 
-export function isM3TransitionAllowed(
+export function isM4TransitionAllowed(
   fromStatus: string,
   toStatus: WishStatus,
 ): boolean {
   if (!isWishStatusValue(fromStatus)) return false;
-  return M3_TRANSITION_GRAPH[fromStatus].includes(toStatus);
+  return M4_TRANSITION_GRAPH[fromStatus].includes(toStatus);
 }
 
 /** Throws 409 WISH_STATE_CONFLICT with an accurate milestone hint for out-of-scope targets. */
-export function assertM3TransitionAllowed(
+export function assertM4TransitionAllowed(
   fromStatus: string,
   toStatus: WishStatus,
 ): void {
-  if (isM3TransitionAllowed(fromStatus, toStatus)) {
+  if (isM4TransitionAllowed(fromStatus, toStatus)) {
     return;
   }
-  if (toStatus === "brief_draft") {
+  if (toStatus === "building") {
     throw wishStateConflict(
-      "需求包（Brief）将在 M4 阶段开放，当前不能直接转入 Brief 起草状态。",
+      "「建造中」由需求负责人接受承接申请后自动进入，不能直接流转。",
+    );
+  }
+  if (toStatus === "shipped" || toStatus === "adopted") {
+    throw wishStateConflict(
+      "交付与采用属于后续里程碑（M5），不能通过当前流转接口进入。",
     );
   }
   if (toStatus === "build_ready") {
     throw wishStateConflict(
-      "进入 build_ready 需通过建造准入策略（ReadinessPolicy）评估，当前需求不满足条件。",
+      "进入「待建造」需要需求先进入「Brief 起草中」，并通过建造准入策略评估。",
     );
   }
-  if (
-    toStatus === "building" ||
-    toStatus === "shipped" ||
-    toStatus === "adopted"
-  ) {
-    throw wishStateConflict(
-      "建造、交付与采用属于后续里程碑（M4–M5），不能通过当前流转接口进入。",
-    );
+  if (toStatus === "brief_draft") {
+    throw wishStateConflict("只有「已验证」的需求可以进入「Brief 起草中」。");
   }
   throw wishStateConflict(
     "当前需求状态不允许直接转换到目标状态，请按分诊与验证流程逐步推进。",

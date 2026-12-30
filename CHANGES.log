@@ -120,3 +120,46 @@
   - pnpm verify exit 0（format/lint/typecheck + unit 14 文件 88 测试 + 真实 PG integration 11 文件 50 测试）
   - pnpm build exit 0；E2E_PORT=3100 pnpm test:e2e 13 个 Chromium 测试全部通过
   - 测试后主库业务表 0 行、wish_categories=10
+
+[2026-12-31] M4：Brief、公开建造机会与承接申请
+修改的部分:
+  - docs/adr/0006-m4-brief-and-build-opportunities.md、docs/m4-implementation-plan.md: 新建 M4 裁决 ADR（关闭 C-06/C-08，明确 C-03/C-04/C-12 的 M4 部分）与实施计划
+  - prisma/schema.prisma、prisma/migrations/20261231010000_m4_brief_build/migration.sql: 新增 Brief/BriefVersion/BuildApplication/BuildProject/BuildProjectStatusHistory 模型、迁移（CHECK/唯一索引/FK）与 AppUser/Wish 反向关系
+  - modules/audit/audit.ts: AuditEntityType 增加 brief/build_application/build_project
+  - modules/brief/: 新建 constants/errors/validation/dto/markdown 与 application/brief-service（Brief 版本/确认/发布/撤回/锁定/Markdown 导出/权限）、application/opportunity-queries（公开机会列表/详情/公开页入口）
+  - modules/build/: 新建 constants/errors/validation/dto 与 application/application-service（申请提交、经理审批、拒绝原因、接受时原子创建 in_progress 项目+项目历史+Wish 转 building、项目读取）
+  - modules/wish/application/transition-policy.ts、readiness-policy.ts、wish-transition-service.ts: M4 转换图、ReadinessPolicy 升为 m4-v1 由真实 Brief 计算、build_ready 放行/例外/阻塞审计；modules/wish/constants.ts 更新状态指引文案
+  - app/api/v1/wishes/[wishId]/brief/ 与 confirm|publish|unpublish|export: 新增 Brief 读取/保存/确认/发布/撤回/导出接口
+  - app/api/v1/public/build-opportunities/ 与 [briefId]: 新增匿名公开机会列表/详情接口
+  - app/api/v1/briefs/[briefId]/applications/ 与 [applicationId]/decision: 新增申请列表/提交/接受或拒绝接口
+  - app/api/v1/build-projects/ 与 [projectId]: 新增我的项目列表与项目详情接口
+  - app/build-opportunities/page.tsx、[briefId]/page.tsx: 重写为真实公开机会列表/详情（搜索/类别/分页/申请入口）
+  - app/builds/page.tsx: 新增登录用户的我的申请与我的建造项目页
+  - components/build/brief-content-view.tsx、apply-form.tsx、components/wish/wish-brief-panel.tsx: 新增 Brief 展示、申请表单与需求管理页 Brief/申请审批面板
+  - app/wishes/edit/[wishId]/page.tsx、app/wishes/[slug]/page.tsx、app/moderation/wishes/[wishId]/page.tsx: 接入 Brief 面板、公开机会入口与 M4 转换图
+  - app/page.tsx、app/workspaces/[slug]/page.tsx、components/layout/site-header.tsx、workspace-shell.tsx、public-placeholder.tsx、components/wish/public-wish-content-view.tsx、wish-governance-panel.tsx: 更新 M4 阶段文案、导航（建造机会/我的承接）与占位说明
+  - lib/http/client.ts: apiRequest 方法增加 PUT
+  - api/openapi.yaml: 版本升至 1.3.0，移除未实现 M4 草案，冻结 M4 路径与 Brief/机会/申请/项目 schema（additionalProperties: false），更新 transition/readiness 说明；db/schema.sql 同步 M4 表/约束/说明
+  - tests/unit/m4-brief-build.test.ts、tests/unit/m3-transition-readiness.test.ts: 新增 Brief/申请校验与 Markdown 单测，改写 M3 单测为 M4 图与 m4-v1
+  - tests/integration/m4-brief-opportunities.test.ts、m3-transition-moderation.test.ts、tests/support/integration-fixtures.ts: 新增 5 个 M4 集成测试（Brief 生命周期/权限、公开机会可见性/搜索、申请与审批/多项目/项目访问、m4-v1 与例外），更新 m3-v1 断言与清理顺序
+  - tests/e2e/m4-brief-opportunities.spec.ts、public-shell.spec.ts: 新增 M4 主链路 E2E 并更新徽标断言
+  - AGENTS.md、HANDOFF.md、README.md、docs/IMPLEMENTATION_STATUS.md、docs/IMPLEMENTATION_PLAN.md: 同步 M4 检查点、代码地图、M5 前置裁决与 Windows 沙箱排障说明
+
+完成的内容:
+  - 实现每个 Wish 一个 Brief（不可变版本，上限 50），草稿保存/完整性校验/确认/发布/撤回/构建期锁定/Markdown 导出；首次保存自动将 validated 推至 brief_draft
+  - 接通 validated → brief_draft → build_ready 受控流转，ReadinessPolicy m4-v1 由真实 Brief 计算条件，平台 Moderator 例外仅豁免可豁免项并记录审计，硬前提不可豁免
+  - 公开建造机会统一可见条件（Wish public+未归档+build_ready+有效同意；Brief published+public+当前版本已确认），匿名列表搜索/类别/分页与详情，非法或不满足条件统一 404
+  - 登录非所有者可申请承接（pending，不建项目不改 Wish），经理可查看申请并接受/拒绝（拒绝必填原因）；接受同事务创建 in_progress 项目+首条项目历史、Wish 转 building 并写历史/审计；同 Brief 可接受多申请为独立项目；/builds 展示我的申请与项目
+  - 未提前实现 M5（进度更新/交付/试用反馈/adopted/通知/Shipped 页面），未调用 LLM，未改 LICENSE
+
+验证方式:
+  - 格式化/静态检查：pnpm format 后 pnpm verify exit 0（prettier --check、eslint --max-warnings=0、tsc --noEmit strict + noUncheckedIndexedAccess 通过）
+  - 单元：vitest run tests/unit 通过，15 个文件 99 个测试（新增 m4-brief-build；m3-transition-readiness 按 M4 重写）
+  - 真实 PostgreSQL 17.12 集成：vitest run tests/integration 通过，12 个文件 55 个测试（新增 m4-brief-opportunities 5 个测试）
+  - 生产构建：先清理旧 .next（本机沙箱批量删除守卫会阻断 Next 自清理），再 pnpm build exit 0；路由含 /builds、/build-opportunities/[briefId] 与全部 M4 API
+  - E2E：E2E_PORT=3100 pnpm test:e2e --trace=off --workers=4，14 个 Chromium 用例全部通过（19.8s）；默认 10 并发 trace 会触发本机沙箱 50 次删除守卫（已清理 test-results 并关闭 trace，不改测试断言与配置）
+  - Fresh 库：临时库 wishship_m4_fresh_s87c2zc5 应用 M0→M4 共 5 条迁移，seed 连续两次幂等；业务表与 auth/brief/build 表均为 0 行、wish_categories=10；临时库已 DROP
+  - 主库残留：E2E 后业务表 0 行（wish_categories=10），仅保留本机真实账户 tyjsnz@gmail.com 及其 1 个工作区与 1 条审计，未改动
+  - OpenAPI：js-yaml 解析成功，37 个路径键、57 个 schema、72 处 $ref 全部可解析；docker compose config --quiet 通过
+  - 未验证：Docker 容器运行时（daemon 不可用）、真实 Resend 投递、GitHub Actions（M2/M3/M4 均只本地提交未 push）
+  - 仅本地 Conventional Commit，未执行 git push

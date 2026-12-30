@@ -694,7 +694,7 @@ describe("Moderation queue GET /moderation/wishes", () => {
 });
 
 describe("ReadinessPolicy & build_ready guard (AT-009, AT-010)", () => {
-  it("exposes m3-v1 checks with correct waivable flags and permissions", async () => {
+  it("exposes m4-v1 checks with correct waivable flags and permissions", async () => {
     const owner = await fixture.identity("m3rdyowner");
     const memberUser = await fixture.identity("m3rdymember");
     const mod = await makeModerator("m3rdymod");
@@ -704,7 +704,7 @@ describe("ReadinessPolicy & build_ready guard (AT-009, AT-010)", () => {
     const r1 = await getReadiness(owner.actor, pubWish.id);
     expect(r1.status).toBe(200);
     const rd1 = (await r1.json()).readiness;
-    expect(rd1.policyVersion).toBe("m3-v1");
+    expect(rd1.policyVersion).toBe("m4-v1");
     expect(rd1.ready).toBe(false);
     expect(rd1.missingConditions).toEqual(
       expect.arrayContaining([
@@ -779,7 +779,7 @@ describe("ReadinessPolicy & build_ready guard (AT-009, AT-010)", () => {
     expect(plainBlock.status).toBe(409);
     const plainBody = await plainBlock.json();
     expect(plainBody.error.code).toBe("BUILD_READINESS_BLOCKED");
-    expect(plainBody.error.details.policyVersion).toBe("m3-v1");
+    expect(plainBody.error.details.policyVersion).toBe("m4-v1");
     expect(plainBody.error.details.missingConditions).toContain(
       "brief_not_confirmed_public",
     );
@@ -912,7 +912,7 @@ describe("ReadinessPolicy & build_ready guard (AT-009, AT-010)", () => {
     expect(committedAudit?.requestId).toBe("req-exc-blocked-1");
     const summary = committedAudit?.changeSummary as Record<string, unknown>;
     expect(summary.reason).toBe("申请提前进入建造验证商业假设");
-    expect(summary.policyVersion).toBe("m3-v1");
+    expect(summary.policyVersion).toBe("m4-v1");
     expect(Array.isArray(summary.missingConditions)).toBe(true);
     expect(summary.missingConditions).toContain("brief_not_confirmed_public");
 

@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入，以及 M3 证据、分诊流转、五维评估与平台审核队列**（M0–M3 本地关口已通过；M2/M3 仅本地提交、未推送远端）。Brief、Build Opportunities、承接/建造/交付、试用反馈 `adopted`、通知、支付与 AI 尚未实现（`/build-opportunities`、`/shipped` 仍是诚实占位页）。Docker 运行时与真实 Resend 投递仍未验证。
+> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列，以及 M4 Brief、公开建造机会与承接申请**（M0–M4 本地关口已通过；M2/M3/M4 仅本地提交、未推送远端）。BuildUpdate 进度更新、交付与交付审核、试用反馈 `adopted`、通知 outbox 与 Shipped 案例页尚未实现（`/shipped` 仍是诚实占位页）。Docker 运行时与真实 Resend 投递仍未验证。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -21,6 +21,8 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 - [M0 工程基线与变更计划](docs/adr/0002-m0-engineering-baseline.md)
 - [M1 身份、工作区与权限实现裁决](docs/adr/0003-m1-identity-workspace-implementation.md)
 - [M2 需求市场、公开同意与中文搜索裁决](docs/adr/0004-m2-wish-market-and-consent.md)
+- [M3 证据、分诊与机会评估裁决](docs/adr/0005-m3-evidence-triage-and-assessment.md)
+- [M4 Brief 与建造机会裁决](docs/adr/0006-m4-brief-and-build-opportunities.md)
 - [跨机器交接手册（Windows + DeepSeek Harness）](HANDOFF.md)
 - [仓库 Agent 约束](AGENTS.md)
 
@@ -80,9 +82,11 @@ docker compose up --build
 3. 在需求详情页完成「提交 → 分诊 → 验证 → 已验证」闭环：
    - 「证据与核验」：添加证据（样本意愿、访谈意愿、试用意愿、工作流数据等），有管理权限者可人工核验（通过 / 驳回 / 重置）；
    - 「推进状态与机会评估」：按受控路径逐步推进（不能跨级），查看进入「待建造」前的准入检查，并填写/追加五维机会评估（评级、理由、证据引用、总体理由、建议）。
+   - 状态推进到「已验证」后，在「Brief 与公开建造机会」面板填写 Brief 草稿并保存、确认当前版本、发布为公开机会（可撤回、可导出 Markdown）；Brief 修改会生成新版本并需重新确认。确认公开且需求进入「待建造」后，`/build-opportunities` 才匿名可见。
 4. 公开需求可在 `/discover`、`/validated` 和 `/wishes/[slug]` 被匿名浏览；登录用户可在公开详情页登记样本/访谈/试用意愿（默认私有，选择公开才计入去重公开摘要）。
-5. 平台审核员：先完成一次登录以创建账户，然后在项目目录运行 `pnpm moderator:grant <你的登录邮箱>`（撤销用 `pnpm moderator:revoke <邮箱>`）；刷新后导航出现「审核队列」`/moderation`，可对公开需求分诊、归档/恢复与核验公开证据。审核员看不到私有需求与私有证据。
-6. 工作区：`/workspaces` 创建工作区并邀请成员；工作区概览展示真实成员/需求/验证计数，工作区需求由创建者或 Owner/Admin 管理。
+5. 公开建造机会：匿名访问 `/build-opportunities` 列表与 `/build-opportunities/[briefId]` 详情；登录用户（非需求所有者）提交承接申请（方案、预计周期、作品链接），申请为 `pending` 不代表认领。需求经理在需求管理页的 Brief 面板接受或拒绝（拒绝需填原因）；接受后同事务创建 `in_progress` 建造项目并把需求推进到「建造中」。Builder 在 `/builds` 查看自己的申请与项目。
+6. 平台审核员：先完成一次登录以创建账户，然后在项目目录运行 `pnpm moderator:grant <你的登录邮箱>`（撤销用 `pnpm moderator:revoke <邮箱>`）；刷新后导航出现「审核队列」`/moderation`，可对公开需求分诊、归档/恢复与核验公开证据。审核员看不到私有需求、私有证据，也不管理 Brief 或承接申请。
+7. 工作区：`/workspaces` 创建工作区并邀请成员；工作区概览展示真实成员/需求/验证计数，工作区需求由创建者或 Owner/Admin 管理。
 
 ## 认证与邮件
 
@@ -140,7 +144,7 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 - `EMAIL_CAPTURE_DIR`：本地捕获目录，默认 `.tmp/mail`。
 - `EMAIL_PROVIDER_API_KEY`、`EMAIL_FROM`：Resend 适配器使用的密钥与发件人；真实密钥只在部署环境设置。
 - `ALLOW_LOCAL_EMAIL_CAPTURE`：仅 Playwright 本地测试服务在 production 模式下允许 `file` 的显式保护值；正常生产不得启用。
-- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M2 均不调用 AI Provider 或对象存储。
+- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M4 均不调用 AI Provider 或对象存储。
 - `NEXT_OUTPUT=standalone`：仅容器构建使用，`Dockerfile` 已设置。
 
 `lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。Auth.js 配置懒初始化，构建阶段不需要数据库或运行时密钥。
@@ -150,15 +154,17 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 ```text
 app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
   api/auth/         Auth.js 认证路由
-  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*` API，M3 证据/核验/流转/评估/就绪/审核 API
+  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*`，M3 证据/核验/流转/评估/就绪/审核，M4 Brief/确认/发布/撤回/导出、公开机会、承接申请/决策、建造项目 API
+  builds/           登录用户的“我的承接”（我的申请与我的建造项目）
+  build-opportunities/ 匿名公开建造机会列表与详情（含登录后申请入口）
   sign-in/          登录与检查邮箱
   moderation/       平台审核员公开需求队列与审核详情（仅公开范围）
   workspaces/       工作区列表、Overview（含真实未归档需求计数）、Members
   invitations/      登录后接受邀请
   discover/         公开需求市场（搜索/类别/状态/标签/排序/分页）
   submit/           登录提交需求（默认私有、公开预览与同意确认）
-  wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理（含证据、流转与评估面板）
-components/         可访问 UI、认证表单、成员管理、需求卡片/公开视图/Wish 表单与可见性/归档组件及页面壳
+  wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理（含证据、流转、评估与 Brief/申请审批面板）
+components/         可访问 UI、认证表单、成员管理、需求卡片/公开视图/Wish 表单与可见性/归档组件、Brief 内容视图/申请表单/页面壳
 lib/auth/           Auth.js 配置
 lib/config/         环境校验
 lib/db/             数据库适配器、健康检查
@@ -167,10 +173,12 @@ lib/providers/email 邮件端口、本地捕获器与 Resend 适配器
 modules/auth/       Actor、身份映射、Token 工具
 modules/access/     工作区角色策略
 modules/workspace/  工作区/成员/邀请应用服务与校验
-modules/wish/       Wish 常量、strict 校验、公共/私有 DTO、权限策略、查询与创建/编辑/可见性/归档事务服务
+modules/wish/       Wish 常量、strict 校验、公共/私有 DTO、权限策略、查询与创建/编辑/可见性/归档事务服务、M4 转换图与 `ReadinessPolicy`
 modules/evidence/   证据校验、权限策略、录入/核验服务与去重公开摘要
 modules/assessment/ 五维评估版本化存储、校验与查询
-modules/audit/      审计写入（含 wish/证据/评估实体类型）
+modules/brief/      Brief 常量/校验/DTO/错误/Markdown 渲染、Brief 版本/确认/发布/撤回/导出服务、公开机会查询
+modules/build/      承接申请/决策校验、DTO、申请与 BuildProject 事务服务
+modules/audit/      审计写入（含 wish/证据/评估/brief/申请/项目实体类型）
 scripts/            运维脚本（如 set-moderator.mjs 平台审核员授权）
 prisma/             schema、版本化迁移与 seed
 tests/              单元、真实数据库集成、Playwright E2E
@@ -190,7 +198,7 @@ docs/               产品/工程/ADR/实施状态
 ## M2 已提供
 
 - 公开需求市场：首页真实最新 3 条公开需求与真实总数/空态、`/discover` 中文关键词（分词 AND、ILIKE 通配符转义）与类别/公开状态/精确标签/排序（`newest`/`oldest`/`recently_updated`）/分页筛选；匿名 `/wishes/[slug]` 公开详情（`force-dynamic`）。
-- 严格的公共/私有 DTO 分离：公开列表摘要固定 11 字段、公开详情固定 18 字段（M3 加入聚合 `evidenceSummary`），不含 `id`、owner/workspace 标识、邮箱/联系方式或证据正文；公开 SQL 强制 `visibility='public'`、未归档且状态属于公开白名单（排除 `draft`/`archived`）。
+- 严格的公共/私有 DTO 分离：公开列表摘要固定 12 字段、公开详情固定 18 字段（M3 加入聚合 `evidenceSummary`），不含 `id`、owner/workspace 标识、邮箱/联系方式或证据正文；公开 SQL 强制 `visibility='public'`、未归档且状态属于公开白名单（排除 `draft`/`archived`）。
 - 登录用户创建与编辑 Wish（`/submit`、`/wishes`、`/wishes/edit/[wishId]`）：初始 `status='submitted'`；`currentSolution` 必填（可明确写“目前没有解决办法”）；strict `PATCH` 只改内容字段；私有页面全部 `noindex, nofollow`。
 - 显式公开同意：默认私有；公开创建或转公开必须 `confirmPublicConsent=true` 并记录当次 `publicConsentAt`；转私有立即清空；撤回后重新公开必须重新勾选并写入新的时间戳；预览与实际公开详情共用 `toPublicWishDetail` 和 `PublicWishContentView`。
 - 权限与隔离：个人 Wish 仅创建者可见/可管；工作区 Wish 当前有效成员只读、创建者（仍是成员）或工作区 Owner/Admin 管理；退出成员/非成员/跨工作区/不存在 ID 统一 404（响应除 `requestId` 外一致），可见但无权管理返回 403；平台 Moderator 不自动获得私有读取权。
@@ -206,10 +214,20 @@ docs/               产品/工程/ADR/实施状态
 - 准入检查（ReadinessPolicy `m3-v1`）与五维机会评估（问题强度、证据质量、方案空白、MVP 可行性、可持续性）：每维保存评级、理由与证据引用，版本追加，不合成单一黑盒分数，付费意愿仅作声明。
 - 平台审核队列 `/moderation`：仅平台审核员可见，只处理公开需求；详情页复用证据核验与治理面板，仅能看到 public 范围证据与公开内容。
 - 需求详情页新增「推进状态与机会评估」面板；平台审核员角色通过 `pnpm moderator:grant <email>` 授予（数据库标记 `is_platform_moderator`）。
-- 席位边界：Brief、公开建造机会、承接申请/建造项目、交付与试用反馈（`adopted`）、通知、支付与 AI 仍未实现，按 M4–M6 继续推进。
+- 席位边界：BuildUpdate 进度更新、交付与交付审核、试用反馈（`adopted`）、通知真实投递、支付与 AI 仍未实现，按 M5–M6 继续推进。
+
+## M4 已提供（本地提交，未推送）
+
+- **Brief（每个 Wish 一个，多版本）**：经理（个人创建者；工作区 Owner/Admin 或仍为成员的创建者）在需求管理页填写 Brief 草稿；每次保存追加不可变的 `brief_versions` 行（上限 50 版本）。首次保存时若需求为 `validated`，同事务自动推进到 `brief_draft`。确认（`POST /brief/confirm`）要求问题与背景、目标用户、目标、MVP 范围、非目标、用户场景、功能需求、Given/When/Then 验收标准、风险全部完整；发布（`POST /brief/publish`）要求当前版本已确认、需求公开且未归档并处于 `brief_draft`。修改已确认/已发布内容会生成新版本并重置为草稿、清空确认（需重新确认）；需求进入 `build_ready` 后锁定 Brief（不能改、不能撤回）。`GET /brief/export` 导出 Markdown（仅 `publicRef`、版本、内容与证据摘要，不含邮箱/内部 ID）。
+- **受控状态机与准入 `m4-v1`**：接通 `validated → brief_draft → build_ready`（不可跳级），`brief_draft → validated/archived`、`build_ready → archived`、`building → archived`；`building` 只由接受申请触发，`shipped`/`adopted` 留给 M5。`ReadinessPolicy` 升至 `m4-v1`：`mvp_scope_missing`/`acceptance_criteria_missing` 由当前 Brief 版本计算，`brief_not_confirmed_public`（硬前提）由“Brief 已发布+公开+当前版本已确认+需求公开未归档”满足；平台 Moderator 带理由例外只能豁免可豁免项并记录 `exceptionApproved`/`policyVersion`，阻塞时写审计不改状态。
+- **公开建造机会**：`GET /api/v1/public/build-opportunities`（匿名；`q` 转义 ILIKE 搜索 Brief 标题/问题与需求标题/问题，`category`、分页，严格查询参数）与 `GET /api/v1/public/build-opportunities/{briefId}`（匿名；不满足条件或非法 ID 一律 404 `OPPORTUNITY_NOT_FOUND`）。统一条件：需求 `public` + 未归档 + `build_ready` + 有效公开同意，且 Brief `published` + `public` + 当前版本已确认。公开 DTO 使用精确白名单：摘要 10 字段、详情 18 字段（含实时公开证据摘要），不含 owner/工作区/邮箱或证据正文。页面 `/build-opportunities` 与 `/build-opportunities/[briefId]`；已发布公开 Brief 的需求公开页提供机会入口。
+- **承接申请与 BuildProject**：登录的非所有者可申请（方案 30–5000、预计周期、最多 5 个 http/https 作品链接）；机会不可申请 409 `OPPORTUNITY_NOT_OPEN`，重复申请 409 `APPLICATION_DUPLICATE`，申请始终 `pending` 且不创建项目、不改变需求状态。仅需求经理可查看申请列表并接受/拒绝（拒绝必填原因 2–2000）；接受在同一事务内把申请置为 `accepted`、创建 `in_progress` 建造项目（含首条项目状态历史）、把 `build_ready` 需求推进到 `building` 并写需求历史与审计；同一 Brief 可接受多个申请形成独立项目。`GET /build-projects`（本人作为 builder）与 `GET /build-projects/{projectId}`（builder 或需求经理，其余 404）。页面 `/builds`（我的申请与项目）与需求管理页 Brief 面板中的申请审批。
+- **权限边界**：Brief 读写、确认、发布、撤回、导出与申请审批仅限需求经理；平台 Moderator 不获得 Brief/申请管理权（对公开未归档需求返回 403 `WISH_ACTION_FORBIDDEN`，其余不可见场景 404）；申请列表不暴露申请人邮箱；公开机会不返回内部用户 ID。
+- **契约与文档**：`api/openapi.yaml` 升至 `version: 1.3.0`，冻结 M4 新路径与 `Brief`/`BriefContent`/`PublicOpportunitySummary`/`PublicOpportunityDetail`/`BuildApplication`/`BuildProject` 等 schema（`additionalProperties: false`）；`db/schema.sql` 与迁移 `20261231010000_m4_brief_build` 对齐；新增 `docs/adr/0006-m4-brief-and-build-opportunities.md` 与 `docs/m4-implementation-plan.md`。
+- **边界**：不包含 BuildUpdate、Delivery/交付审核、试用反馈/`adopted`、通知与邮件 outbox、Shipped 页面、AI Brief 生成、Brief 附件上传、申请撤回接口与平台 Brief 审核后台。
 
 ## 贡献与安全
 
-- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到 11/17 字段白名单，私有详情/列表页设置 `noindex, nofollow`。
+- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到精确字段白名单（Wish 12/18 字段、机会 10/18 字段），私有详情/列表页设置 `noindex, nofollow`。
 - 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字；`.env`、`.tmp`、生成的 Prisma Client、`.next` 与测试报告均被忽略。
 - 每个里程碑完成时运行质量检查并更新 [实施状态](docs/IMPLEMENTATION_STATUS.md)；未通过的检查不能标为完成。
