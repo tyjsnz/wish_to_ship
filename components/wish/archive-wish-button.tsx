@@ -52,8 +52,8 @@ export function ArchiveWishButton({ wishId }: { wishId: string }) {
     >
       <h2 className="text-lg font-bold">归档需求</h2>
       <p className="mt-2 text-sm leading-6 text-muted">
-        归档后需求立即从公开市场下架，不能继续编辑或重新公开；历史记录与审计日志会保留。仅「已提交」状态可归档，M2
-        不提供恢复归档。
+        归档后需求立即从公开市场下架，不能继续编辑或修改可见性；历史记录与审计日志会保留。归档后可在「推进状态与机会评估」中由需求创建者或工作区
+        Owner / Admin 填写原因恢复至「分诊中」。
       </p>
 
       {error ? (
@@ -108,7 +108,7 @@ export function ArchiveWishButton({ wishId }: { wishId: string }) {
               ) : (
                 <Archive aria-hidden="true" size={16} />
               )}
-              {pending ? "正在归档…" : "确认归档（不可撤销）"}
+              {pending ? "正在归档…" : "确认归档"}
             </Button>
             <Button
               type="button"

@@ -62,8 +62,8 @@ Then 保存 evidence_type、actor、consent_scope、verification_status 和 crea
 ### AT-008 分诊和状态机
 
 Given 需求处于 submitted  
-When Workspace Admin 将其 transition 到 validating  
-Then 状态和历史记录同时更新；无权限用户尝试相同操作时被拒绝。
+When 有权限用户（创建者、Workspace Owner/Admin 或公开需求平台 Moderator）先将其 transition 到 triage，再 transition 到 validating  
+Then 两步均同时更新状态与 wish_status_history 并写审计，且直接从 submitted 跳到 validating 被拒绝；无权限用户尝试上述任意一步转换时均被拒绝（403 或不可见 404），状态与历史不变。
 
 ### AT-009 建造准入
 

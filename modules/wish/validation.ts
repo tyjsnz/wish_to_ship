@@ -363,10 +363,42 @@ export const privateWishQuerySchema = z
   })
   .strict();
 
+// 2026-12-31 M3 (ADR-0005 §4): strict transition input. Reason/exception role rules run after
+// 404/403 authorization inside the service so non-Moderator exception requests get 403 first.
+export const wishTransitionInputSchema = z
+  .object({
+    toStatus: z.enum(WISH_STATUSES, { error: "请选择有效的目标状态" }),
+    reason: updateOptionalText(
+      WISH_LIMITS.archiveReasonMax,
+      "流转原因",
+    ).transform((value) => value ?? undefined),
+    categoryKey: categoryKeyUpdateSchema,
+    exceptionApproved: z.boolean().default(false),
+  })
+  .strict();
+
+export const moderationWishQuerySchema = z
+  .object({
+    status: z.preprocess(
+      emptyStringToUndefined,
+      z
+        .enum([...PUBLIC_WISH_STATUSES, "archived"] as const, {
+          error: "不支持的公开状态筛选",
+        })
+        .optional(),
+    ),
+    q: queryTextSchema,
+    page: pageSchema,
+    limit: limitSchema,
+  })
+  .strict();
+
 export type WishCreateInput = z.infer<typeof wishCreateSchema>;
 export type WishUpdateInput = z.infer<typeof wishUpdateSchema>;
 export type WishVisibilityInput = z.infer<typeof wishVisibilityInputSchema>;
 export type WishArchiveInput = z.infer<typeof wishArchiveInputSchema>;
+export type WishTransitionInput = z.infer<typeof wishTransitionInputSchema>;
+export type ModerationWishQuery = z.infer<typeof moderationWishQuerySchema>;
 export type PublicWishQuery = z.infer<typeof publicWishQuerySchema>;
 export type PrivateWishQuery = z.infer<typeof privateWishQuerySchema>;
 

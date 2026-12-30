@@ -115,6 +115,37 @@ export class IntegrationFixture {
             : []),
         ],
       };
+      // 2026-12-31 M3: evidence.actor_user_id / verified_by and assessments.assessed_by are
+      // RESTRICT — remove evidence/assessments created or verified by test actors even on
+      // wishes outside wishScope BEFORE deleting wishes and app_users.
+      await prisma.evidence.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [
+                  { actorUserId: { in: appUserIds } },
+                  { verifiedBy: { in: appUserIds } },
+                ]
+              : []),
+            { wish: wishScope },
+          ],
+        },
+      });
+      await prisma.opportunityAssessment.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ assessedBy: { in: appUserIds } }]
+              : []),
+            { wish: wishScope },
+          ],
+        },
+      });
+      if (appUserIds.length > 0) {
+        await prisma.idempotencyKey.deleteMany({
+          where: { actorUserId: { in: appUserIds } },
+        });
+      }
       await prisma.wish.deleteMany({ where: wishScope });
     }
     if (workspaceIds.length > 0) {

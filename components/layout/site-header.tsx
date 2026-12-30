@@ -20,6 +20,9 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
         ...publicLinks,
         { href: "/wishes", label: "我的需求" },
         { href: "/workspaces", label: "我的工作区" },
+        ...(actor.isPlatformModerator
+          ? [{ href: "/moderation", label: "审核队列" }]
+          : []),
       ]
     : publicLinks;
 
@@ -68,6 +71,14 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               我的需求
             </Link>
           ) : null}
+          {actor?.isPlatformModerator ? (
+            <Link
+              href="/moderation"
+              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+            >
+              审核队列
+            </Link>
+          ) : null}
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -96,7 +107,7 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M2 · 公开需求市场
+            M3 · 证据与验证
           </Badge>
         </div>
       </div>

@@ -10,37 +10,46 @@ import { PrivacyNotice } from "@/components/wish/privacy-notice";
 import { StatusPill } from "@/components/wish/status-pill";
 import { VisibilityActions } from "@/components/wish/visibility-actions";
 import { WishForm } from "@/components/wish/wish-form";
+import {
+  WishGovernancePanel,
+  type GovernanceReadinessView,
+} from "@/components/wish/wish-governance-panel";
+import { StatusHistoryList } from "@/components/wish/status-history-list";
 import { Badge } from "@/components/ui/badge";
 import { Notice } from "@/components/ui/notice";
 import { AppError } from "@/lib/http/errors";
 import { formatUtcDate } from "@/lib/ui/format";
 import { getActor } from "@/modules/auth/actor";
+import { listAssessmentsForActor } from "@/modules/assessment/application/assessment-queries";
+import { EVIDENCE_TYPE_LABELS } from "@/modules/evidence/constants";
+import { WishEvidencePanel } from "@/components/wish/wish-evidence-panel";
+import { listEvidenceForActor } from "@/modules/evidence/application/evidence-queries";
 import {
   OCCURRENCE_FREQUENCY_LABELS,
-  WISH_STATUS_LABELS,
+  WISH_STATUSES,
   WISH_VISIBILITY_LABELS,
 } from "@/modules/wish/constants";
-import type {
-  WishPrivateDetail,
-  WishStatusHistoryItem,
-} from "@/modules/wish/dto";
+import type { WishPrivateDetail } from "@/modules/wish/dto";
 import { WishTagList } from "@/components/wish/wish-card";
+import {
+  READINESS_CONDITION_LABELS,
+  getWishReadinessForActor,
+} from "@/modules/wish/application/readiness-policy";
+import {
+  isM3TransitionAllowed,
+  isTransitionReasonRequired,
+} from "@/modules/wish/application/transition-policy";
 import {
   getPrivateWishForActor,
   listActiveWishCategories,
   listWishStatusHistoryForActor,
 } from "@/modules/wish/application/wish-queries";
+import { listWorkspacesForActor } from "@/modules/workspace/application/workspace-service";
 
 export const metadata: Metadata = {
   title: "需求详情与管理",
   robots: { index: false, follow: false },
 };
-
-function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return `${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
-}
 
 function ReadOnlyWishFields({ wish }: { wish: WishPrivateDetail }) {
   const items: Array<{ label: string; value: string | null }> = [
@@ -75,41 +84,6 @@ function ReadOnlyWishFields({ wish }: { wish: WishPrivateDetail }) {
   );
 }
 
-function StatusHistoryList({ history }: { history: WishStatusHistoryItem[] }) {
-  return (
-    <section
-      aria-label="状态历史"
-      className="rounded-[22px] border border-line bg-white p-5 sm:p-6"
-    >
-      <h2 className="text-lg font-bold">状态历史</h2>
-      <p className="mt-1.5 text-xs leading-5 text-muted">
-        仅对有权访问此私有详情的人展示；不会出现在公开页面。
-      </p>
-      <ol className="mt-4 space-y-3">
-        {history.map((entry) => (
-          <li
-            key={entry.id}
-            className="rounded-xl border border-line bg-paper p-3 text-xs leading-5"
-          >
-            <p className="font-semibold text-ink">
-              {entry.fromStatus
-                ? `${WISH_STATUS_LABELS[entry.fromStatus]} → `
-                : "创建 → "}
-              {WISH_STATUS_LABELS[entry.toStatus]}
-            </p>
-            <p className="mt-1 text-muted">{formatDateTime(entry.createdAt)}</p>
-            {entry.reason ? (
-              <p className="mt-1.5 break-words text-muted">
-                归档原因：{entry.reason}
-              </p>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 export default async function WishManagePage({
   params,
   searchParams,
@@ -138,9 +112,10 @@ export default async function WishManagePage({
     throw error;
   }
 
-  const [categories, history] = await Promise.all([
+  const [categories, history, evidence] = await Promise.all([
     listActiveWishCategories(),
     listWishStatusHistoryForActor(actor, wish.id),
+    listEvidenceForActor(actor, wish.id),
   ]);
 
   const isArchived = wish.status === "archived" || wish.archivedAt !== null;
@@ -149,6 +124,67 @@ export default async function WishManagePage({
   const backToListHref = wish.workspaceSlug
     ? `/wishes?workspaceSlug=${encodeURIComponent(wish.workspaceSlug)}`
     : "/wishes";
+
+  // 2026-12-31: governance actions are available to the same managers who may edit,
+  // plus archived wishes where the personal creator or workspace Owner/Admin may restore.
+  let isManager = wish.permissions.canEdit;
+  if (!isManager && isArchived) {
+    if (wish.workspaceId === null) {
+      isManager = wish.ownerUserId === actor.id;
+    } else if (wish.workspaceSlug) {
+      const workspaces = await listWorkspacesForActor(actor);
+      const role = workspaces.find(
+        (item) => item.slug === wish.workspaceSlug,
+      )?.role;
+      isManager = role === "owner" || role === "admin";
+    }
+  }
+
+  let governance: {
+    transitions: Array<{
+      toStatus: (typeof WISH_STATUSES)[number];
+      reasonRequired: boolean;
+    }>;
+    readiness: GovernanceReadinessView;
+    assessments: Awaited<ReturnType<typeof listAssessmentsForActor>>;
+    evidenceOptions: Array<{ id: string; label: string }>;
+  } | null = null;
+
+  if (isManager) {
+    const [readinessRaw, assessments] = await Promise.all([
+      getWishReadinessForActor(actor, wish.id),
+      listAssessmentsForActor(actor, wish.id),
+    ]);
+    governance = {
+      transitions: WISH_STATUSES.filter((to) =>
+        isM3TransitionAllowed(wish.status, to),
+      ).map((to) => ({
+        toStatus: to,
+        reasonRequired: isTransitionReasonRequired({
+          fromStatus: wish.status,
+          toStatus: to,
+          governanceScope: "private_manager",
+          exceptionApproved: false,
+        }),
+      })),
+      readiness: {
+        policyVersion: readinessRaw.policyVersion,
+        ready: readinessRaw.ready,
+        missingConditions: [...readinessRaw.missingConditions],
+        checks: readinessRaw.checks.map((check) => ({
+          code: check.code,
+          label: READINESS_CONDITION_LABELS[check.code],
+          satisfied: check.satisfied,
+          waivable: check.waivable,
+        })),
+      },
+      assessments,
+      evidenceOptions: evidence.map((item) => ({
+        id: item.id,
+        label: `${EVIDENCE_TYPE_LABELS[item.evidenceType]} · ${item.summary.slice(0, 26)}`,
+      })),
+    };
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -237,7 +273,7 @@ export default async function WishManagePage({
                 {isPublicLive
                   ? "你的需求已出现在公开列表中，可随时转为私有。"
                   : "当前为私有或不可公开状态，只有你有权限的人员可查看。"}
-                后续证据收集与人工分诊将在 M3 开放。
+                你可以在本页继续添加证据、推进分诊与验证，并填写五维机会评估。
               </p>
             </Notice>
           ) : null}
@@ -246,10 +282,26 @@ export default async function WishManagePage({
             <Notice tone="warning" className="mt-5">
               此需求已归档（
               {wish.archivedAt ? formatUtcDate(wish.archivedAt) : ""}
-              ），公开页面与列表已隐藏，不能编辑内容、修改可见性或重复归档。
+              ），公开页面与列表已隐藏，不能编辑内容或修改可见性。
+              {isManager
+                ? "个人需求创建者或工作区 Owner / Admin 可在下方「推进状态与机会评估」中填写原因并恢复至「分诊中」。"
+                : "如确需恢复，请联系需求创建者或工作区 Owner / Admin。"}
             </Notice>
           ) : null}
         </header>
+
+        {governance ? (
+          <div className="mt-6">
+            <WishGovernancePanel
+              wishId={wish.id}
+              status={wish.status}
+              transitions={governance.transitions}
+              readiness={governance.readiness}
+              assessments={governance.assessments}
+              evidenceOptions={governance.evidenceOptions}
+            />
+          </div>
+        ) : null}
 
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1.12fr_0.88fr]">
           <div className="space-y-6">
@@ -271,6 +323,16 @@ export default async function WishManagePage({
               </>
             )}
             <StatusHistoryList history={history} />
+
+            <WishEvidencePanel
+              wishId={wish.id}
+              wishVisibility={wish.visibility}
+              isWorkspaceWishBoolean={!!wish.workspaceSlug}
+              isArchived={
+                wish.status === "archived" || wish.archivedAt !== null
+              }
+              initialEvidence={evidence}
+            />
           </div>
 
           <div className="space-y-6 lg:sticky lg:top-24">

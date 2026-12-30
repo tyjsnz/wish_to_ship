@@ -10,6 +10,31 @@ import {
 
 // 2026-12-30 M2 (C-07/C-12): 显式逐字段构造 DTO，绝不展开原始数据库行。
 
+// 2026-12-31 M3 (ADR-0005 §3): public aggregate evidence counts only — never body/source/URLs/actor IDs.
+export interface PublicEvidenceSummary {
+  totalEvidenceCount: number;
+  verifiedEvidenceCount: number;
+  independentParticipantCount: number;
+  sampleOfferCount: number;
+  interviewOptInCount: number;
+  trialOptInCount: number;
+  paymentIntentCount: number;
+  workflowDataCount: number;
+}
+
+export function emptyPublicEvidenceSummary(): PublicEvidenceSummary {
+  return {
+    totalEvidenceCount: 0,
+    verifiedEvidenceCount: 0,
+    independentParticipantCount: 0,
+    sampleOfferCount: 0,
+    interviewOptInCount: 0,
+    trialOptInCount: 0,
+    paymentIntentCount: 0,
+    workflowDataCount: 0,
+  };
+}
+
 export interface PublicWishSummary {
   publicRef: string;
   slug: string;
@@ -22,6 +47,7 @@ export interface PublicWishSummary {
   occurrenceFrequency: OccurrenceFrequency;
   createdAt: string;
   updatedAt: string;
+  evidenceSummary: PublicEvidenceSummary;
 }
 
 export interface PublicWishDetail {
@@ -42,7 +68,14 @@ export interface PublicWishDetail {
   currentSolution: string;
   expectedOutcome: string | null;
   impactDescription: string | null;
+  evidenceSummary: PublicEvidenceSummary;
 }
+
+/** Explicit 20-field moderator queue item (public fields + id + archivedAt); never ownerUserId/email. */
+export type ModerationWishItem = PublicWishDetail & {
+  id: string;
+  archivedAt: string | null;
+};
 
 export interface WishPermissions {
   canEdit: boolean;
@@ -90,6 +123,7 @@ export interface WishStatusHistoryItem {
   fromStatus: WishStatus | null;
   toStatus: WishStatus;
   reason: string | null;
+  exceptionApproved: boolean;
   createdAt: string;
 }
 
@@ -159,9 +193,10 @@ export function buildWishSummary(
   return `${chars.slice(0, maxLength).join("")}…`;
 }
 
-/** Explicit public summary allowlist (11 fields). */
+/** Explicit public summary allowlist (12 fields including evidenceSummary). */
 export function toPublicWishSummary(
   row: PublicSummarySource,
+  evidenceSummary: PublicEvidenceSummary = emptyPublicEvidenceSummary(),
 ): PublicWishSummary {
   return {
     publicRef: row.publicRef,
@@ -175,11 +210,15 @@ export function toPublicWishSummary(
     occurrenceFrequency: parseOccurrenceFrequency(row.occurrenceFrequency),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    evidenceSummary: { ...evidenceSummary },
   };
 }
 
-/** Explicit public detail allowlist (17 fields); never includes private identity/workspace keys. */
-export function toPublicWishDetail(row: PublicWishSource): PublicWishDetail {
+/** Explicit public detail allowlist (18 fields including evidenceSummary); never includes private identity/workspace keys. */
+export function toPublicWishDetail(
+  row: PublicWishSource,
+  evidenceSummary: PublicEvidenceSummary = emptyPublicEvidenceSummary(),
+): PublicWishDetail {
   return {
     publicRef: row.publicRef,
     slug: row.slug,
@@ -198,6 +237,37 @@ export function toPublicWishDetail(row: PublicWishSource): PublicWishDetail {
     currentSolution: row.currentSolution,
     expectedOutcome: row.expectedOutcome,
     impactDescription: row.impactDescription,
+    evidenceSummary: { ...evidenceSummary },
+  };
+}
+
+/** 2026-12-31 M3: explicit 20-field public-only moderation DTO. Never leaks ownerUserId or workspace private fields. */
+export function toModerationWishItem(
+  row: PublicWishSource & { id: string; archivedAt: Date | null },
+  evidenceSummary: PublicEvidenceSummary = emptyPublicEvidenceSummary(),
+): ModerationWishItem {
+  const detail = toPublicWishDetail(row, evidenceSummary);
+  return {
+    id: row.id,
+    publicRef: detail.publicRef,
+    slug: detail.slug,
+    title: detail.title,
+    summary: detail.summary,
+    status: detail.status,
+    categoryKey: detail.categoryKey,
+    categoryLabel: detail.categoryLabel,
+    tags: detail.tags,
+    occurrenceFrequency: detail.occurrenceFrequency,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+    problemStatement: detail.problemStatement,
+    targetUser: detail.targetUser,
+    usageScenario: detail.usageScenario,
+    currentSolution: detail.currentSolution,
+    expectedOutcome: detail.expectedOutcome,
+    impactDescription: detail.impactDescription,
+    evidenceSummary: detail.evidenceSummary,
+    archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
   };
 }
 

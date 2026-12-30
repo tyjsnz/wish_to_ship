@@ -15,6 +15,8 @@ export class ApiClientError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly fields: Record<string, string[]>;
+  // 2026-12-31 M3: expose non-field error details (e.g. ReadinessPolicy missingConditions).
+  readonly details: Record<string, unknown>;
 
   constructor(status: number, body: ApiClientErrorBody) {
     super(body.error.message);
@@ -23,6 +25,7 @@ export class ApiClientError extends Error {
     this.code = body.error.code;
     this.requestId = body.error.requestId;
     this.fields = body.error.details?.fields ?? {};
+    this.details = body.error.details ?? {};
   }
 }
 

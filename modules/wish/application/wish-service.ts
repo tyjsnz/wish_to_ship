@@ -53,7 +53,8 @@ export interface CreateWishMeta extends MutationMeta {
   idempotencyKeyHeader?: string | null;
 }
 
-function sha256Hex(value: string): string {
+// 2026-12-31 M3: exported for evidence idempotency hashing reuse.
+export function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
@@ -149,7 +150,8 @@ async function generateUniqueIdentifiers(
   throw new Error("Unable to allocate a unique wish public reference.");
 }
 
-async function resolveActiveCategoryKey(
+// 2026-12-31 M3: exported for transition category updates (WISH-004).
+export async function resolveActiveCategoryKey(
   db: WishDbClient,
   categoryKey: string | null | undefined,
 ): Promise<string | null> {
@@ -201,7 +203,8 @@ function toAuthorizedDto(
 }
 
 /** Serialize per-actor create transactions for rate limit + idempotency atomicity. */
-async function lockActorRowForCreate(
+// 2026-12-31 M3: exported for evidence create idempotency + rate limit serialization.
+export async function lockActorRowForCreate(
   tx: Prisma.TransactionClient,
   actorUserId: string,
 ): Promise<void> {

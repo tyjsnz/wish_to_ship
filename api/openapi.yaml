@@ -1,22 +1,26 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.1.0
+  version: 1.2.0
   description: |-
     API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
 
-    Implementation status (M2 checkpoint, 2026-12-30):
-    - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, and the M2
+    Implementation status (M3 checkpoint, 2026-12-31):
+    - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, the M2
       Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
-      `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`).
+      `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), and the M3 paths
+      (`/wishes/{wishId}/evidence`, `/wishes/{wishId}/evidence/{evidenceId}/verification`,
+      `/wishes/{wishId}/transition`, `/wishes/{wishId}/readiness`,
+      `/wishes/{wishId}/assessment`, `/wishes/{wishId}/history`, `/moderation/wishes`).
     - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
-    - All `/wishes/{wishId}/{evidence,transition,assessment,briefs}` and all `/builder/*`,
-      `/briefs/*`, `/build-projects/*`, `/deliveries/*` paths are UNIMPLEMENTED future
-      drafts (M3–M5) and are not served by the current application.
+    - Only `POST /wishes/{wishId}/briefs` and all `/builder/*`, `/briefs/*`,
+      `/build-projects/*`, `/deliveries/*` paths remain UNIMPLEMENTED future drafts
+      (M4–M5) and are not served by the current application.
+    - `build_ready` remains hard-gated until M4 delivers a confirmed public Brief (ADR-0001 #6, ADR-0005).
     - Errors always use `ApiError` (`error.code`, `error.message`, `error.requestId`) and
       never include stack traces, SQL, or private Wish content. Unauthenticated requests to
-      `/wishes*` return 401; resources the actor cannot see return an indistinguishable 404.
+      protected endpoints return 401; resources the actor cannot see return an indistinguishable 404.
 servers:
   - url: https://api.example.com/api/v1
     description: Replace with deployment URL (includes the /api/v1 base path)
@@ -27,6 +31,7 @@ tags:
   - name: Wishes
   - name: Evidence
   - name: Validation
+  - name: Moderation
   - name: Briefs
   - name: Builder
   - name: Deliveries
@@ -313,8 +318,8 @@ paths:
       operationId: archiveWish
       summary: Archive a submitted wish via dedicated action (implemented in M2, AT-024)
       description: |
-        M2's only status-changing endpoint: allows `submitted -> archived` only (other
-        transitions belong to M3). Allowed actors same as edit. Atomically sets
+        Allows `submitted -> archived` only and stays unchanged from M2 (all other state
+        transitions in M3 go through `/wishes/{wishId}/transition`). Allowed actors same as edit. Atomically sets
         `status = 'archived'` and `archivedAt`, inserts `wish_status_history`, and writes
         `wish.archived` audit. Archived wishes disappear from all public list/detail/search
         responses while private history/audit records are retained. Concurrent repeat calls:
@@ -343,57 +348,238 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /wishes/{wishId}/evidence:
+    get:
+      tags: [Evidence]
+      operationId: listWishEvidence
+      summary: List evidence visible to the actor (implemented in M3)
+      description: |
+        Requires private read access to the Wish (`canViewPrivateWish`: personal creator or current
+        workspace member), OR platform Moderator governance access when `visibility = 'public'`.
+        Platform Moderators on public Wishes see only `consentScope = 'public'` evidence; private readers
+        see `public` and `workspace` scope evidence plus `private` evidence they authored or (for
+        `canManageWish` managers) all `private` evidence on that Wish. Invisible Wishes return 404.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Visible evidence items (never includes submitter email)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Evidence' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Evidence]
       operationId: addEvidence
-      summary: Add demand evidence
+      summary: Add demand evidence or record a participation intent (implemented in M3)
+      description: |
+        Actor (`actorUserId`) and initial `verificationStatus = 'unverified'` are server-enforced;
+        passing `actorUserId`, `verificationStatus`, `verifiedBy`, `verifiedAt`, `id` or `actual_payment`
+        returns 400 `VALIDATION_ERROR`. `payload` is validated by a strict per-type schema; URL fields
+        accept only `http:`/`https:` schemes. Personal wishes (`workspaceId = null`) reject `consentScope = 'workspace'` with 400.
+        `Idempotency-Key` (scope `evidence.create`) replays the original evidence with HTTP 200 without
+        new rows, audit entries or rate quota consumption; same key with a different payload returns 409
+        `IDEMPOTENCY_CONFLICT`. Participation types (`sample_offer`, `interview_opt_in`, `trial_opt_in`,
+        `payment_intent`) are deduplicated per (wish, actor, type): same user CAN submit sample, interview
+        and trial intents independently (AT-007), but repeating the same intent type returns 409
+        `EVIDENCE_DUPLICATE`. Rate limit: 60 evidence creations per actor per rolling hour across all Wishes
+        (429 `RATE_LIMITED` with `Retry-After` header). Archived Wishes return 409 `WISH_ALREADY_ARCHIVED`.
       parameters:
         - $ref: '#/components/parameters/WishId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/EvidenceCreate' }
       responses:
-        '201':
-          description: Evidence added
+        '200':
+          description: Idempotent replay of previously created evidence (same Idempotency-Key and payload)
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Evidence' }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [evidence]
+                properties:
+                  evidence: { $ref: '#/components/schemas/Evidence' }
+        '201':
+          description: Evidence created (always `unverified`)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [evidence]
+                properties:
+                  evidence: { $ref: '#/components/schemas/Evidence' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /wishes/{wishId}/evidence/{evidenceId}/verification:
+    post:
+      tags: [Evidence]
+      operationId: verifyWishEvidence
+      summary: Verify, reject or reset verification of an evidence item (implemented in M3)
+      description: |
+        Allowed actors (who must also be able to see this evidence item per evidence visibility rules):
+        `canManageWish` (personal creator, workspace Owner/Admin, or still-member creator), or platform
+        Moderator for `public` scope evidence on a public Wish. `decision = 'rejected'` requires a non-empty
+        `reason` (maxLength 500). `verified`/`rejected` set `verifiedBy` (server actor) and `verifiedAt`;
+        `unverified` clears both to null (DB CHECK enforced). Writes `evidence.verification_changed` audit
+        in the same transaction (never containing evidence body). Invisible evidence returns 404 `EVIDENCE_NOT_FOUND`.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+        - $ref: '#/components/parameters/EvidenceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvidenceVerificationInput' }
+      responses:
+        '200':
+          description: Verification decision applied
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [evidence]
+                properties:
+                  evidence: { $ref: '#/components/schemas/Evidence' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
   /wishes/{wishId}/transition:
     post:
       tags: [Wishes]
       operationId: transitionWish
-      summary: Execute a validated state transition
+      summary: Execute a controlled M3 state transition or triage action (implemented in M3)
+      description: |
+        Strict body; PATCH `status` remains rejected with 400 `VALIDATION_ERROR`. Allowed M3 graph (PRD §6.1):
+        `submitted -> triage | archived`, `triage -> validating | needs_info | not_now | archived`,
+        `needs_info -> triage | validating | archived`, `validating -> validated | not_now | needs_info | archived`,
+        `validated -> archived`, `not_now -> triage | archived`, `archived -> triage` (restore).
+        Any other pair (e.g. `submitted -> validating` skip, `validating -> triage` rollback, `submitted -> not_now`,
+        or M4/M5 targets `brief_draft`, `build_ready` via graph, `building`, `shipped`, `adopted`) returns
+        409 `WISH_STATE_CONFLICT`. Exception: `build_ready` target always evaluates `ReadinessPolicy` (`m3-v1`)
+        and returns 409 `BUILD_READINESS_BLOCKED` with `details.missingConditions` while Brief hard preconditions
+        are unmet (M3: always unmet, exceptions cannot waive hard preconditions per ADR-0001 #6).
+        Reason (trim 1–500) is required for `needs_info`, `not_now`, `/transition` archive, `archived -> triage`
+        restore, all pure Moderator public-governance transitions, and `exceptionApproved = true`.
+        `exceptionApproved: true` requires `actor.isPlatformModerator` (otherwise 403 `WISH_ACTION_FORBIDDEN`)
+        and non-`build_ready` targets reject `exceptionApproved: true` with 400. Non-M3-graph `archived` via
+        `/transition` is distinct from M2 `/archive` (M2 `/archive` still only allows `submitted -> archived`).
+        Permissions: `canManageWish` (personal creator; workspace Owner/Admin or still-member creator) for
+        non-restore transitions (others who can view get 403); restore `archived -> triage` additionally
+        requires personal creator or workspace Owner/Admin (plain workspace members get 403, even if creator);
+        platform Moderators may govern `visibility = 'public'` Wishes (response `wish` is `PublicWishDetail`
+        when the actor is a pure public-governance Moderator without `canManageWish`, else `WishPrivateDetail`).
+        Atomically updates `status`/`archivedAt`/optional `categoryKey` (active category), inserts
+        `wish_status_history` and writes `wish.transitioned` audit in ONE transaction.
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [toStatus]
-              properties:
-                toStatus: { type: string, enum: [triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now, archived] }
-                reason: { type: string, maxLength: 2000 }
-                exceptionApproved: { type: boolean, default: false }
+            schema: { $ref: '#/components/schemas/WishTransitionInput' }
       responses:
         '200':
-          description: State changed
+          description: Transition committed with history and audit in the same transaction
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/WishPrivateDetail' }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [wish]
+                properties:
+                  wish:
+                    oneOf:
+                      - $ref: '#/components/schemas/WishPrivateDetail'
+                      - $ref: '#/components/schemas/PublicWishDetail'
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/readiness:
+    get:
+      tags: [Validation]
+      operationId: getWishReadiness
+      summary: Evaluate versioned ReadinessPolicy preconditions (implemented in M3)
+      description: |
+        Policy version `m3-v1`. Allowed for `canManageWish` or platform Moderator on a public Wish;
+        other visible users 403, invisible users 404. Returns structured `missingConditions` and per-check
+        `satisfied`/`waivable` flags (`waivable = false` marks non-waivable hard preconditions such as
+        confirmed public Brief and public consent).
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Readiness policy evaluation result
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [readiness]
+                properties:
+                  readiness: { $ref: '#/components/schemas/ReadinessResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /wishes/{wishId}/assessment:
+    get:
+      tags: [Validation]
+      operationId: listOpportunityAssessments
+      summary: List opportunity assessment versions (implemented in M3)
+      description: Ordered by `version` descending. Allowed for private Wish readers (`canViewPrivateWish`) and platform Moderators on public Wishes; anonymous 401, others 404. Public endpoints never expose assessment text.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Assessment versions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Assessment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Validation]
       operationId: createOpportunityAssessment
-      summary: Save a transparent opportunity assessment
+      summary: Append a new transparent five-dimension assessment version (implemented in M3)
+      description: |
+        Immutable versioned insert (`max(version) + 1` computed under Wish row lock, `UNIQUE(wish_id, version)`).
+        `assessedBy` is injected from the authenticated actor. Every dimension strictly requires
+        `rating`, `rationale` (2–2000 chars) and `evidenceRefs` (UUID array, max 50, deduplicated); when
+        `evidenceRefs` is empty, `rationale` MUST contain "证据不足" (otherwise 400). Every referenced
+        evidence ID must belong to the same Wish AND be visible to the caller (otherwise 400, never
+        revealing whether another Wish's evidence ID exists). No black-box total score is accepted or
+        returned (`score`/`totalScore`/`assessedBy`/`version` rejected by strict schema). Allowed for
+        `canManageWish` or platform Moderator on a public Wish (others 403, invisible 404).
+        Writes `opportunity_assessment.created` audit in the same transaction.
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
@@ -403,16 +589,94 @@ paths:
             schema: { $ref: '#/components/schemas/AssessmentCreate' }
       responses:
         '201':
-          description: Assessment saved
+          description: Assessment version created
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Assessment' }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [assessment]
+                properties:
+                  assessment: { $ref: '#/components/schemas/Assessment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /wishes/{wishId}/history:
+    get:
+      tags: [Wishes]
+      operationId: listWishStatusHistory
+      summary: List status transition history for authorized viewers (implemented in M3)
+      description: Ordered by `createdAt` ascending. Allowed for private Wish readers (`canViewPrivateWish`) and platform Moderators on public Wishes; anonymous 401, others 404.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Status history rows (including initial `NULL -> submitted` and M3 transitions)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WishStatusHistoryItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /moderation/wishes:
+    get:
+      tags: [Moderation]
+      operationId: listModerationWishes
+      summary: List public wishes for platform moderator triage (implemented in M3)
+      description: |
+        Platform Moderator only (`app_users.is_platform_moderator = true`); anonymous callers receive 401
+        and non-Moderator authenticated users receive 403 `WISH_ACTION_FORBIDDEN`. SQL enforces
+        `visibility = 'public'` before filters (private Wishes are never returned, even to Moderators).
+        Archived public Wishes are included so Moderators can restore them to triage.
+        Returns `ModerationWishItem` with public fields only (no `ownerUserId`, no email, no workspace private data).
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [submitted, triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now, archived]
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Public moderation wish page
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, limit, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ModerationWishItem' }
+                  page: { type: integer, minimum: 1 }
+                  limit: { type: integer, minimum: 1, maximum: 50 }
+                  total: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /wishes/{wishId}/briefs:
     post:
       tags: [Briefs]
       operationId: createBrief
-      summary: Create a build-ready brief draft
+      summary: Create a build-ready brief draft [UNIMPLEMENTED M4 draft]
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
@@ -433,7 +697,7 @@ paths:
       tags: [Builder]
       operationId: listBuildOpportunities
       security: []
-      summary: List public confirmed build opportunities
+      summary: List public confirmed build opportunities [UNIMPLEMENTED M4 draft]
       parameters:
         - in: query
           name: q
@@ -460,7 +724,7 @@ paths:
     post:
       tags: [Builder]
       operationId: applyToBrief
-      summary: Apply to build a brief
+      summary: Apply to build a brief [UNIMPLEMENTED M4 draft]
       parameters:
         - $ref: '#/components/parameters/BriefId'
       requestBody:
@@ -489,7 +753,7 @@ paths:
     post:
       tags: [Builder]
       operationId: decideBuildApplication
-      summary: Accept or reject an application before creating a build project
+      summary: Accept or reject an application before creating a build project [UNIMPLEMENTED M4 draft]
       parameters:
         - $ref: '#/components/parameters/BriefId'
         - name: applicationId
@@ -515,7 +779,7 @@ paths:
     post:
       tags: [Builder]
       operationId: addBuildUpdate
-      summary: Add progress update
+      summary: Add progress update [UNIMPLEMENTED M4/M5 draft]
       parameters:
         - name: projectId
           in: path
@@ -539,7 +803,7 @@ paths:
     post:
       tags: [Deliveries]
       operationId: submitDelivery
-      summary: Submit build delivery
+      summary: Submit build delivery [UNIMPLEMENTED M5 draft]
       parameters:
         - name: projectId
           in: path
@@ -561,7 +825,7 @@ paths:
     post:
       tags: [Deliveries]
       operationId: submitAdoptionFeedback
-      summary: Submit authorized trial feedback
+      summary: Submit authorized trial feedback [UNIMPLEMENTED M5 draft]
       parameters:
         - name: deliveryId
           in: path
@@ -832,7 +1096,7 @@ paths:
     post:
       tags: [Deliveries]
       operationId: reviewDelivery
-      summary: Accept delivery or request changes
+      summary: Accept delivery or request changes [UNIMPLEMENTED M5 draft]
       parameters:
         - in: path
           name: deliveryId
@@ -884,6 +1148,12 @@ components:
       required: true
       description: Wish UUID. Non-UUID or unauthorized IDs return an indistinguishable 404.
       schema: { type: string, format: uuid }
+    EvidenceId:
+      in: path
+      name: evidenceId
+      required: true
+      description: Evidence UUID (must belong to the parent wishId and be visible to the actor, else 404).
+      schema: { type: string, format: uuid }
     Slug:
       in: path
       name: slug
@@ -918,7 +1188,7 @@ components:
       schema: { type: string, minLength: 1, maxLength: 128 }
   responses:
     BadRequest:
-      description: Invalid input, validation failure, or missing public consent (code VALIDATION_ERROR or PUBLIC_CONSENT_REQUIRED)
+      description: Invalid input, strict schema failure, missing public consent or invalid JSON (codes VALIDATION_ERROR, PUBLIC_CONSENT_REQUIRED, INVALID_JSON)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
@@ -928,22 +1198,27 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Forbidden:
-      description: Access denied or known resource action not allowed for role (code WISH_ACTION_FORBIDDEN or CSRF rejection)
+      description: Known resource action denied for role, non-Moderator exception request or non-Moderator moderation access (codes WISH_ACTION_FORBIDDEN, CSRF rejection)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     NotFound:
-      description: Resource not found or not visible to the actor (code WISH_NOT_FOUND, WORKSPACE_NOT_FOUND)
+      description: Resource not found, invisible to the actor, or evidence scope hidden (codes WISH_NOT_FOUND, EVIDENCE_NOT_FOUND, WORKSPACE_NOT_FOUND)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Conflict:
-      description: State conflict, already archived, or idempotency payload mismatch (code WISH_ALREADY_ARCHIVED, WISH_STATE_CONFLICT, IDEMPOTENCY_CONFLICT)
+      description: State graph conflict, already archived, idempotency mismatch, duplicate participation intent, or build readiness blocked (codes WISH_ALREADY_ARCHIVED, WISH_STATE_CONFLICT, IDEMPOTENCY_CONFLICT, EVIDENCE_DUPLICATE, BUILD_READINESS_BLOCKED; BUILD_READINESS_BLOCKED details carry policyVersion, missingConditions, waivableMissingConditions)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    PayloadTooLarge:
+      description: Request JSON body exceeds the 64 KiB limit (code PAYLOAD_TOO_LARGE)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     TooManyRequests:
-      description: Creation rate limit exceeded (code RATE_LIMITED)
+      description: Wish creation or evidence submission rate limit exceeded (code RATE_LIMITED, details.retryAfterSeconds present)
       headers:
         Retry-After:
           description: Seconds until the caller can retry
@@ -1062,11 +1337,32 @@ components:
         canEdit: { type: boolean }
         canChangeVisibility: { type: boolean }
         canArchive: { type: boolean }
+    PublicEvidenceSummary:
+      type: object
+      additionalProperties: false
+      required: [totalEvidenceCount, verifiedEvidenceCount, independentParticipantCount, sampleOfferCount, interviewOptInCount, trialOptInCount, paymentIntentCount, workflowDataCount]
+      description: |
+        Aggregate counts over evidence with `consentScope = 'public'` AND `verificationStatus != 'rejected'`
+        on a publicly discoverable Wish (`visibility = 'public'`, not archived, status in public statuses).
+        Private/workspace-scope or rejected evidence is NEVER counted. Contains counts only — never
+        evidence body text, source labels, URLs or actor IDs.
+      properties:
+        totalEvidenceCount: { type: integer, minimum: 0 }
+        verifiedEvidenceCount: { type: integer, minimum: 0 }
+        independentParticipantCount:
+          type: integer
+          minimum: 0
+          description: COUNT(DISTINCT actor_user_id) across counted public evidence rows (de-duplicated participants, not a sum of type counts).
+        sampleOfferCount: { type: integer, minimum: 0, description: Public sample-offer intents (willingness, not delivered samples). }
+        interviewOptInCount: { type: integer, minimum: 0 }
+        trialOptInCount: { type: integer, minimum: 0 }
+        paymentIntentCount: { type: integer, minimum: 0, description: Payment intent declarations ONLY — never actual payments. }
+        workflowDataCount: { type: integer, minimum: 0 }
     PublicWishSummary:
       type: object
       additionalProperties: false
-      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt]
-      description: Minimal public summary allowlist. Never includes id, ownerUserId, workspace fields, contact details or PII.
+      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, evidenceSummary]
+      description: Minimal public summary allowlist (12 fields including evidenceSummary). Never includes id, ownerUserId, workspace fields, contact details or PII.
       properties:
         publicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
         slug: { type: string }
@@ -1081,11 +1377,12 @@ components:
         occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        evidenceSummary: { $ref: '#/components/schemas/PublicEvidenceSummary' }
     PublicWishDetail:
       type: object
       additionalProperties: false
-      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, problemStatement, targetUser, usageScenario, currentSolution, expectedOutcome, impactDescription]
-      description: Explicit public detail allowlist (18 fields, no inheritance from private models). Evidence summaries and public Brief arrive in M3/M4.
+      required: [publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, problemStatement, targetUser, usageScenario, currentSolution, expectedOutcome, impactDescription, evidenceSummary]
+      description: Explicit public detail allowlist (18 fields including evidenceSummary; no inheritance from private models). Public Brief fields arrive in M4.
       properties:
         publicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
         slug: { type: string }
@@ -1106,6 +1403,7 @@ components:
         currentSolution: { type: string }
         expectedOutcome: { type: [string, 'null'] }
         impactDescription: { type: [string, 'null'] }
+        evidenceSummary: { $ref: '#/components/schemas/PublicEvidenceSummary' }
     WishPrivateDetail:
       type: object
       additionalProperties: false
@@ -1140,50 +1438,313 @@ components:
         publicConsentAt: { type: [string, 'null'], format: date-time }
         archivedAt: { type: [string, 'null'], format: date-time }
         permissions: { $ref: '#/components/schemas/WishPermissions' }
+    EvidenceType:
+      type: string
+      description: Eight MVP evidence types; actual_payment is intentionally excluded (payments are not implemented).
+      enum: [problem_frequency, sample_offer, interview_opt_in, trial_opt_in, workflow_data, payment_intent, alternative_dissatisfaction, other]
+    EvidenceConsentScope:
+      type: string
+      enum: [private, workspace, public]
+    EvidenceVerificationStatus:
+      type: string
+      enum: [unverified, verified, rejected]
+    HttpUrl:
+      type: string
+      format: uri
+      minLength: 8
+      maxLength: 2000
+      pattern: '^https?://'
+      description: Only http:// or https:// URLs are accepted (javascript:, data:, ftp:, file:, relative paths rejected).
     EvidenceCreate:
-      type: object
-      required: [evidenceType, summary, consentScope]
-      properties:
-        evidenceType:
-          type: string
-          enum: [problem_frequency, sample_offer, interview_opt_in, trial_opt_in, workflow_data, payment_intent, alternative_dissatisfaction, other]
-        summary: { type: string, minLength: 3, maxLength: 4000 }
-        payload: { type: object, additionalProperties: true }
-        consentScope: { type: string, enum: [private, workspace, public] }
-    Evidence:
-      allOf:
-        - $ref: '#/components/schemas/EvidenceCreate'
+      description: |
+        Strict discriminated union by `evidenceType` (`additionalProperties: false` at top level and in every
+        `payload` branch). `sourceLabel` (trim 1–200) is required on every evidence item (PRD §4.2).
+        `consentScope` defaults to `private` (`workspace` allowed only on workspace wishes). `actorUserId`,
+        `verificationStatus`, `verifiedBy`, `verifiedAt` and `id` are server-controlled and rejected if sent.
+      oneOf:
         - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
           properties:
-            id: { type: string, format: uuid }
-            verificationStatus: { type: string, enum: [unverified, verified, rejected] }
-            createdAt: { type: string, format: date-time }
+            evidenceType: { type: string, enum: [problem_frequency] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                frequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [sample_offer] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                sampleUrl: { $ref: '#/components/schemas/HttpUrl' }
+                licenseNote: { type: string, maxLength: 500 }
+                desensitized: { type: boolean }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [interview_opt_in] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                availabilityNote: { type: string, maxLength: 500 }
+                contactNote: { type: string, maxLength: 500 }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [trial_opt_in] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                availabilityNote: { type: string, maxLength: 500 }
+                environmentNote: { type: string, maxLength: 500 }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [workflow_data] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                dataUrl: { $ref: '#/components/schemas/HttpUrl' }
+                metricNote: { type: string, maxLength: 1000 }
+                sampleSizeNote: { type: string, maxLength: 500 }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [payment_intent] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              description: Payment intent declaration only — never carries transaction amounts.
+              properties:
+                budgetNote: { type: string, maxLength: 200 }
+                currencyNote: { type: string, maxLength: 32 }
+                triggerNote: { type: string, maxLength: 500 }
+                note: { type: string, maxLength: 1000 }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [alternative_dissatisfaction] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                alternativeName: { type: string, maxLength: 200 }
+                painPoint: { type: string, maxLength: 1000 }
+                referenceUrl: { $ref: '#/components/schemas/HttpUrl' }
+        - type: object
+          additionalProperties: false
+          required: [evidenceType, summary, sourceLabel]
+          properties:
+            evidenceType: { type: string, enum: [other] }
+            summary: { type: string, minLength: 3, maxLength: 4000 }
+            sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+            consentScope: { type: string, enum: [private, workspace, public], default: private }
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                referenceUrl: { $ref: '#/components/schemas/HttpUrl' }
+                note: { type: string, maxLength: 1000 }
+      discriminator:
+        propertyName: evidenceType
+    EvidenceVerificationInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { $ref: '#/components/schemas/EvidenceVerificationStatus' }
+        reason: { type: string, maxLength: 500, description: Required (trim 1–500) when decision is 'rejected'. }
+    Evidence:
+      type: object
+      additionalProperties: false
+      required: [id, wishId, actorUserId, evidenceType, summary, sourceLabel, payload, consentScope, verificationStatus, verifiedBy, verifiedAt, createdAt, updatedAt]
+      description: Explicit 13-field evidence allowlist for authorized viewers only; never includes submitter email or display name. payload shape follows evidenceType.
+      properties:
+        id: { type: string, format: uuid }
+        wishId: { type: string, format: uuid }
+        actorUserId: { type: string, format: uuid }
+        evidenceType: { $ref: '#/components/schemas/EvidenceType' }
+        summary: { type: string, minLength: 3, maxLength: 4000 }
+        sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+        payload:
+          type: object
+          additionalProperties: true
+          description: Validated per-type payload object (keys restricted by evidenceType at write time).
+        consentScope: { $ref: '#/components/schemas/EvidenceConsentScope' }
+        verificationStatus: { $ref: '#/components/schemas/EvidenceVerificationStatus' }
+        verifiedBy: { type: [string, 'null'], format: uuid }
+        verifiedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WishTransitionInput:
+      type: object
+      additionalProperties: false
+      required: [toStatus]
+      properties:
+        toStatus: { $ref: '#/components/schemas/WishStatus', description: Any WishStatus value is syntactically valid; transitions outside the M3 graph return 409 WISH_STATE_CONFLICT. }
+        reason: { type: string, maxLength: 500 }
+        categoryKey:
+          type: [string, 'null']
+          pattern: '^[a-z][a-z0-9_]{1,40}$'
+          description: Optional category change in the same transaction; must be an active category when non-null. Omit to keep current category; null clears it.
+        exceptionApproved: { type: boolean, default: false, description: Only platform Moderators may pass true (target must be build_ready; reason required). }
+    WishStatusHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, fromStatus, toStatus, reason, exceptionApproved, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        fromStatus:
+          type: [string, 'null']
+          enum: [draft, submitted, triage, needs_info, validating, validated, brief_draft, build_ready, building, shipped, adopted, not_now, archived, null]
+        toStatus: { $ref: '#/components/schemas/WishStatus' }
+        reason: { type: [string, 'null'] }
+        exceptionApproved: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ModerationWishItem:
+      type: object
+      additionalProperties: false
+      required: [id, publicRef, slug, title, summary, status, categoryKey, categoryLabel, tags, occurrenceFrequency, createdAt, updatedAt, problemStatement, targetUser, usageScenario, currentSolution, expectedOutcome, impactDescription, evidenceSummary, archivedAt]
+      description: Explicit 20-field public-only moderation DTO (id + archivedAt + 18 PublicWishDetail fields). Never contains ownerUserId, email or workspace private fields.
+      properties:
+        id: { type: string, format: uuid }
+        publicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        status: { $ref: '#/components/schemas/WishStatus' }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags:
+          type: array
+          items: { type: string }
+        occurrenceFrequency: { $ref: '#/components/schemas/OccurrenceFrequency' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        problemStatement: { type: string }
+        targetUser: { type: string }
+        usageScenario: { type: string }
+        currentSolution: { type: string }
+        expectedOutcome: { type: [string, 'null'] }
+        impactDescription: { type: [string, 'null'] }
+        evidenceSummary: { $ref: '#/components/schemas/PublicEvidenceSummary' }
+        archivedAt: { type: [string, 'null'], format: date-time }
+    AssessmentRating:
+      type: string
+      enum: [low, medium, high, unknown]
+    AssessmentRecommendation:
+      type: string
+      enum: [continue_validation, ready_for_brief, not_now]
     AssessmentDimension:
       type: object
-      required: [rating, rationale]
+      additionalProperties: false
+      required: [rating, rationale, evidenceRefs]
+      description: All three keys are mandatory. If evidenceRefs is empty, rationale MUST contain the text 证据不足 (validated server-side).
       properties:
-        rating: { type: string, enum: [low, medium, high, unknown] }
-        rationale: { type: string, maxLength: 2000 }
-        evidenceRefs: { type: array, items: { type: string, format: uuid } }
+        rating: { $ref: '#/components/schemas/AssessmentRating' }
+        rationale: { type: string, minLength: 2, maxLength: 2000 }
+        evidenceRefs:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: Evidence IDs of the SAME Wish that the caller is allowed to view.
     AssessmentCreate:
       type: object
+      additionalProperties: false
       required: [problemStrength, evidenceQuality, solutionGap, mvpFeasibility, sustainability, recommendation, overallRationale]
+      description: Strict input; assessedBy, version, wishId and totalScore/score are never accepted from clients.
       properties:
         problemStrength: { $ref: '#/components/schemas/AssessmentDimension' }
         evidenceQuality: { $ref: '#/components/schemas/AssessmentDimension' }
         solutionGap: { $ref: '#/components/schemas/AssessmentDimension' }
         mvpFeasibility: { $ref: '#/components/schemas/AssessmentDimension' }
         sustainability: { $ref: '#/components/schemas/AssessmentDimension' }
-        paymentIntentNote: { type: string }
-        recommendation: { type: string, enum: [continue_validation, ready_for_brief, not_now] }
+        recommendation: { $ref: '#/components/schemas/AssessmentRecommendation' }
         overallRationale: { type: string, minLength: 5, maxLength: 5000 }
+        paymentIntentNote: { type: string, maxLength: 2000 }
     Assessment:
-      allOf:
-        - $ref: '#/components/schemas/AssessmentCreate'
-        - type: object
-          properties:
-            id: { type: string, format: uuid }
-            createdAt: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required: [id, wishId, version, problemStrength, evidenceQuality, solutionGap, mvpFeasibility, sustainability, paymentIntentNote, recommendation, overallRationale, assessedBy, createdAt]
+      description: Explicit 13-field assessment allowlist. Never contains a synthetic total score.
+      properties:
+        id: { type: string, format: uuid }
+        wishId: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        problemStrength: { $ref: '#/components/schemas/AssessmentDimension' }
+        evidenceQuality: { $ref: '#/components/schemas/AssessmentDimension' }
+        solutionGap: { $ref: '#/components/schemas/AssessmentDimension' }
+        mvpFeasibility: { $ref: '#/components/schemas/AssessmentDimension' }
+        sustainability: { $ref: '#/components/schemas/AssessmentDimension' }
+        paymentIntentNote: { type: [string, 'null'] }
+        recommendation: { $ref: '#/components/schemas/AssessmentRecommendation' }
+        overallRationale: { type: string, minLength: 5, maxLength: 5000 }
+        assessedBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    ReadinessConditionCode:
+      type: string
+      enum: [problem_fields_incomplete, independent_evidence_insufficient, high_quality_evidence_missing, mvp_scope_missing, acceptance_criteria_missing, public_consent_missing, brief_not_confirmed_public, policy_safety_blocked]
+    ReadinessCheck:
+      type: object
+      additionalProperties: false
+      required: [code, satisfied, waivable]
+      properties:
+        code: { $ref: '#/components/schemas/ReadinessConditionCode' }
+        satisfied: { type: boolean, description: Factual indicator for this condition. Note the two evidence checks use an either-or threshold in missingConditions (authoritative policy list). }
+        waivable: { type: boolean, description: Whether an approved platform Moderator exception can waive this condition (false = hard precondition, never waived). }
+    ReadinessResult:
+      type: object
+      additionalProperties: false
+      required: [policyVersion, ready, missingConditions, checks]
+      properties:
+        policyVersion: { type: string, const: m3-v1 }
+        ready: { type: boolean, description: True only when ALL non-waivable hard preconditions hold (and all waivable ones satisfied or waived in the policy). M3 always false because Brief hard precondition is unmet. }
+        missingConditions:
+          type: array
+          items: { $ref: '#/components/schemas/ReadinessConditionCode' }
+        checks:
+          type: array
+          items: { $ref: '#/components/schemas/ReadinessCheck' }
     BriefCreate:
       type: object
       required: [title, problemContext, targetUsers, goals, mvpScope, nonGoals, acceptanceCriteria]

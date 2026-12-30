@@ -6,7 +6,9 @@ import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { PublicWishContentView } from "@/components/wish/public-wish-content-view";
+import { PublicWishParticipation } from "@/components/wish/public-wish-participation";
 import { AppError } from "@/lib/http/errors";
+import { getPrismaClient } from "@/lib/db/prisma";
 import { getActor } from "@/modules/auth/actor";
 import { getPublicWishBySlug } from "@/modules/wish/application/wish-queries";
 import type { PublicWishDetail } from "@/modules/wish/dto";
@@ -57,6 +59,16 @@ export default async function PublicWishDetailPage({
     throw error;
   }
 
+  // 2026-12-31 M3: internal id is passed only as a server-to-client prop for the action URL,
+  // never added to PublicWishDetail (which intentionally has no id field).
+  const internalRow = await getPrismaClient().wish.findUnique({
+    where: { slug: wish.slug },
+    select: { id: true },
+  });
+  if (!internalRow) {
+    notFound();
+  }
+
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader actor={actor} />
@@ -84,6 +96,12 @@ export default async function PublicWishDetailPage({
           <PublicWishContentView wish={wish} headingLevel="h1" />
 
           <aside className="space-y-5 lg:sticky lg:top-24">
+            <PublicWishParticipation
+              wishId={internalRow.id}
+              slug={wish.slug}
+              isLoggedIn={Boolean(actor)}
+            />
+
             <section
               aria-label="公开范围说明"
               className="rounded-[22px] border border-line bg-white p-5 sm:p-6"

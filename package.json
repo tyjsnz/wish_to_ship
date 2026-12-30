@@ -25,6 +25,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset --force",
+    "moderator:grant": "node scripts/set-moderator.mjs",
+    "moderator:revoke": "node scripts/set-moderator.mjs --revoke",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "dependencies": {

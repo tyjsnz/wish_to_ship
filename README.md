@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前已完成 **M0 工程底座、M1 身份/工作区/权限与 M2 公开需求市场/需求录入**（本地关口全部通过）。真实公开列表与详情、中文搜索/类别/标签/状态/排序/分页、登录创建与编辑 Wish、显式公开同意与可见性切换、授权归档、状态历史/事务审计、幂等键与创建限流已经实现。Evidence、分诊/状态流转、五维评估、Brief、Build、Delivery、试用反馈 `adopted`、支付与 AI 尚未实现（`/validated`、`/build-opportunities`、`/shipped` 仍是诚实占位页）。M2 仅本地提交、未推送远端；Docker 运行时与真实 Resend 投递仍未验证。
+> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入，以及 M3 证据、分诊流转、五维评估与平台审核队列**（M0–M3 本地关口已通过；M2/M3 仅本地提交、未推送远端）。Brief、Build Opportunities、承接/建造/交付、试用反馈 `adopted`、通知、支付与 AI 尚未实现（`/build-opportunities`、`/shipped` 仍是诚实占位页）。Docker 运行时与真实 Resend 投递仍未验证。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -73,6 +73,17 @@ docker compose up --build
 
 停止服务：`docker compose down`。需要清空本地数据库卷时使用 `docker compose down -v`。
 
+## 完整体验流程（本地）
+
+1. 打开 <http://localhost:3000>，点击「登录」，用任意自己的邮箱请求魔法链接；本地到 `.tmp/mail` 的最新 JSON 里复制一次性链接打开。
+2. 进入「提交问题」`/submit` 提交一个需求（默认私有；选择公开必须勾选显式授权）。提交后自动进入需求详情页。
+3. 在需求详情页完成「提交 → 分诊 → 验证 → 已验证」闭环：
+   - 「证据与核验」：添加证据（样本意愿、访谈意愿、试用意愿、工作流数据等），有管理权限者可人工核验（通过 / 驳回 / 重置）；
+   - 「推进状态与机会评估」：按受控路径逐步推进（不能跨级），查看进入「待建造」前的准入检查，并填写/追加五维机会评估（评级、理由、证据引用、总体理由、建议）。
+4. 公开需求可在 `/discover`、`/validated` 和 `/wishes/[slug]` 被匿名浏览；登录用户可在公开详情页登记样本/访谈/试用意愿（默认私有，选择公开才计入去重公开摘要）。
+5. 平台审核员：先完成一次登录以创建账户，然后在项目目录运行 `pnpm moderator:grant <你的登录邮箱>`（撤销用 `pnpm moderator:revoke <邮箱>`）；刷新后导航出现「审核队列」`/moderation`，可对公开需求分诊、归档/恢复与核验公开证据。审核员看不到私有需求与私有证据。
+6. 工作区：`/workspaces` 创建工作区并邀请成员；工作区概览展示真实成员/需求/验证计数，工作区需求由创建者或 Owner/Admin 管理。
+
 ## 认证与邮件
 
 - **认证库**：Auth.js 负责邮箱魔法链接 Token、数据库会话、Cookie、CSRF 与 `/api/auth/*`。业务层只从 `getActor()` 获取应用用户，不接受客户端提供的角色/工作区授权依据。
@@ -101,6 +112,8 @@ docker compose up --build
 | `pnpm db:migrate --name <name>`     | 创建开发迁移                                     |
 | `pnpm db:seed`                      | 执行可重复的 seed                                |
 | `pnpm db:reset`                     | 重置本地数据库并重新 seed（仅本地）              |
+| `pnpm moderator:grant <email>`      | 将已登录过的账户设为平台审核员                   |
+| `pnpm moderator:revoke <email>`     | 撤销平台审核员权限                               |
 
 第一次运行 Playwright 前安装浏览器：`pnpm exec playwright install chromium`。
 
@@ -137,13 +150,14 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 ```text
 app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
   api/auth/         Auth.js 认证路由
-  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*` API
+  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*` API，M3 证据/核验/流转/评估/就绪/审核 API
   sign-in/          登录与检查邮箱
+  moderation/       平台审核员公开需求队列与审核详情（仅公开范围）
   workspaces/       工作区列表、Overview（含真实未归档需求计数）、Members
   invitations/      登录后接受邀请
   discover/         公开需求市场（搜索/类别/状态/标签/排序/分页）
   submit/           登录提交需求（默认私有、公开预览与同意确认）
-  wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理
+  wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理（含证据、流转与评估面板）
 components/         可访问 UI、认证表单、成员管理、需求卡片/公开视图/Wish 表单与可见性/归档组件及页面壳
 lib/auth/           Auth.js 配置
 lib/config/         环境校验
@@ -154,7 +168,10 @@ modules/auth/       Actor、身份映射、Token 工具
 modules/access/     工作区角色策略
 modules/workspace/  工作区/成员/邀请应用服务与校验
 modules/wish/       Wish 常量、strict 校验、公共/私有 DTO、权限策略、查询与创建/编辑/可见性/归档事务服务
-modules/audit/      审计写入（含 wish 实体类型）
+modules/evidence/   证据校验、权限策略、录入/核验服务与去重公开摘要
+modules/assessment/ 五维评估版本化存储、校验与查询
+modules/audit/      审计写入（含 wish/证据/评估实体类型）
+scripts/            运维脚本（如 set-moderator.mjs 平台审核员授权）
 prisma/             schema、版本化迁移与 seed
 tests/              单元、真实数据库集成、Playwright E2E
 docs/               产品/工程/ADR/实施状态
@@ -173,15 +190,23 @@ docs/               产品/工程/ADR/实施状态
 ## M2 已提供
 
 - 公开需求市场：首页真实最新 3 条公开需求与真实总数/空态、`/discover` 中文关键词（分词 AND、ILIKE 通配符转义）与类别/公开状态/精确标签/排序（`newest`/`oldest`/`recently_updated`）/分页筛选；匿名 `/wishes/[slug]` 公开详情（`force-dynamic`）。
-- 严格的公共/私有 DTO 分离：公开列表摘要固定 11 字段、公开详情固定 17 字段，不含 `id`、owner/workspace 标识、邮箱/联系方式或虚构的证据计数；公开 SQL 强制 `visibility='public'`、未归档且状态属于公开白名单（排除 `draft`/`archived`）。
+- 严格的公共/私有 DTO 分离：公开列表摘要固定 11 字段、公开详情固定 18 字段（M3 加入聚合 `evidenceSummary`），不含 `id`、owner/workspace 标识、邮箱/联系方式或证据正文；公开 SQL 强制 `visibility='public'`、未归档且状态属于公开白名单（排除 `draft`/`archived`）。
 - 登录用户创建与编辑 Wish（`/submit`、`/wishes`、`/wishes/edit/[wishId]`）：初始 `status='submitted'`；`currentSolution` 必填（可明确写“目前没有解决办法”）；strict `PATCH` 只改内容字段；私有页面全部 `noindex, nofollow`。
 - 显式公开同意：默认私有；公开创建或转公开必须 `confirmPublicConsent=true` 并记录当次 `publicConsentAt`；转私有立即清空；撤回后重新公开必须重新勾选并写入新的时间戳；预览与实际公开详情共用 `toPublicWishDetail` 和 `PublicWishContentView`。
 - 权限与隔离：个人 Wish 仅创建者可见/可管；工作区 Wish 当前有效成员只读、创建者（仍是成员）或工作区 Owner/Admin 管理；退出成员/非成员/跨工作区/不存在 ID 统一 404（响应除 `requestId` 外一致），可见但无权管理返回 403；平台 Moderator 不自动获得私有读取权。
-- 专用归档：`POST /api/v1/wishes/{wishId}/archive` 仅允许 `submitted → archived`（行锁重读、两段式 UI 确认、不可恢复），原子写 `archived_at`、`wish_status_history` 与 `audit_logs`，重复归档 409；不提供任意 `status` 修改接口或物理删除。
+- 专用归档：`POST /api/v1/wishes/{wishId}/archive` 仅允许 `submitted → archived`（行锁重读、两段式 UI 确认），原子写 `archived_at`、`wish_status_history` 与 `audit_logs`，重复归档 409；归档后的恢复按 M3 受控流转规则执行；不提供任意 `status` 修改接口或物理删除。
 - 幂等与反垃圾：`POST /api/v1/wishes` 支持可选 `Idempotency-Key`（库内只存 SHA-256），同键同负载重放 200 且不重复写数据、不耗限流额度，同键不同负载 409；单 actor 每小时创建 ≥20 次返回 429 并带 `Retry-After`。
 - 10 个参考类别字典由 `pnpm db:seed` 幂等 upsert（不插入任何用户、工作区或 Wish 演示数据）；`api/openapi.yaml` 已冻结上述 M2 契约，M3–M5 草案在说明中标注未实现。
 
-**M2 仍不包含（M3–M6）**：Evidence 与公开证据摘要（故 AT-001 的“证据摘要”子项延至 M3）、分诊与通用 `/transition`（含 `triage → validating`；AT-008 的 C-02 两步修订仍待 M3 开工前完成）、五维评估、审核后台、Brief、Build Opportunity/申请/项目、Delivery/审核、试用反馈/`adopted`、通知、支付、AI 或复杂社交。这些仍按里程碑顺序等待用户授权与验收。
+## M3 已提供（本地提交，未推送）
+
+- 证据：8 类证据（发生频率佐证、样本/访谈/试用意愿、工作流数据、付费意愿声明、替代方案不满、其他），按 `private`/`workspace`/`public` 授权范围可见；参与型意愿按（需求, 用户, 类型）去重；手动人工核验（通过/驳回/重置）及审计；不启用 `actual_payment`。
+- 公开证据摘要：只展示公开授权且未被驳回的聚合计数（总证据、已核验、去重参与者、各类意愿数），不暴露证据正文、来源、身份或外键。
+- 受控状态流转：`submit → triage → validating → validated` 等逐步推进，含 `needs_info`/`not_now`/`archived`/恢复规则；服务端策略校验、同事务状态历史与审计；`brief_draft`/`build_ready` 等 M4 目标统一拒绝，不开放任意 `status` PATCH。
+- 准入检查（ReadinessPolicy `m3-v1`）与五维机会评估（问题强度、证据质量、方案空白、MVP 可行性、可持续性）：每维保存评级、理由与证据引用，版本追加，不合成单一黑盒分数，付费意愿仅作声明。
+- 平台审核队列 `/moderation`：仅平台审核员可见，只处理公开需求；详情页复用证据核验与治理面板，仅能看到 public 范围证据与公开内容。
+- 需求详情页新增「推进状态与机会评估」面板；平台审核员角色通过 `pnpm moderator:grant <email>` 授予（数据库标记 `is_platform_moderator`）。
+- 席位边界：Brief、公开建造机会、承接申请/建造项目、交付与试用反馈（`adopted`）、通知、支付与 AI 仍未实现，按 M4–M6 继续推进。
 
 ## 贡献与安全
 

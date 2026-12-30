@@ -69,6 +69,7 @@ describe("wish DTO allowlists (M2)", () => {
         "occurrenceFrequency",
         "createdAt",
         "updatedAt",
+        "evidenceSummary",
       ].sort(),
     );
     const serialized = JSON.stringify(summary);
@@ -78,7 +79,9 @@ describe("wish DTO allowlists (M2)", () => {
     expect(serialized).not.toContain("visibility");
   });
 
-  it("emits exactly the 17 public detail keys without evidence or brief placeholders", () => {
+  // 2026-12-31 M3: public detail adds explicit 8-key evidenceSummary (18 keys total);
+  // private detail keeps 26 keys without evidenceSummary.
+  it("emits exactly the 18 public detail keys with aggregated evidenceSummary only", () => {
     const detail = toPublicWishDetail(privateSource);
     expect(Object.keys(detail).sort()).toEqual(
       [
@@ -99,6 +102,19 @@ describe("wish DTO allowlists (M2)", () => {
         "currentSolution",
         "expectedOutcome",
         "impactDescription",
+        "evidenceSummary",
+      ].sort(),
+    );
+    expect(Object.keys(detail.evidenceSummary).sort()).toEqual(
+      [
+        "totalEvidenceCount",
+        "verifiedEvidenceCount",
+        "independentParticipantCount",
+        "sampleOfferCount",
+        "interviewOptInCount",
+        "trialOptInCount",
+        "paymentIntentCount",
+        "workflowDataCount",
       ].sort(),
     );
     const serialized = JSON.stringify(detail);
@@ -106,7 +122,6 @@ describe("wish DTO allowlists (M2)", () => {
     expect(serialized).not.toContain("secret-team");
     expect(serialized).not.toContain(privateSource.ownerUserId);
     expect(serialized).not.toContain(privateSource.id);
-    expect(serialized).not.toContain("evidenceSummary");
     expect(serialized).not.toContain("publicBrief");
   });
 

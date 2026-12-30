@@ -62,7 +62,7 @@ CREATE TABLE wish_categories (
 );
 
 -- Note: runtime M2 migration creates M2-owned columns only; contact_share_* and
--- assigned_moderator_id stay deferred to their owning milestones (see ADR-0004).
+-- assigned_moderator_id stay deferred (assigned_moderator_id also deferred past M3 per ADR-0005).
 CREATE TABLE wishes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   public_ref TEXT NOT NULL UNIQUE CHECK (public_ref ~ '^W-[A-Z0-9]{8}$'),
@@ -124,6 +124,9 @@ CREATE TABLE idempotency_keys (
   key_hash TEXT NOT NULL CHECK (key_hash ~ '^[0-9a-f]{64}$'),
   request_hash TEXT NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
   wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
+  -- 2026-12-31 M3 (ADR-0005): polymorphic target id (e.g. evidence.id when scope='evidence.create');
+  -- no cross-table FK, cleaned via wish_id ON DELETE CASCADE.
+  resource_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (actor_user_id, scope, key_hash)
 );
@@ -148,6 +151,7 @@ CREATE TABLE wish_status_history (
 );
 CREATE INDEX idx_wish_status_history ON wish_status_history (wish_id, created_at DESC);
 
+-- Note: wish_relations (merge/similarity) is P1 and NOT created in M3 (see ADR-0005).
 CREATE TABLE wish_relations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   source_wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
@@ -161,55 +165,69 @@ CREATE TABLE wish_relations (
   UNIQUE (source_wish_id, target_wish_id, relation_type)
 );
 
+-- 2026-12-31 M3 (ADR-0005): Evidence tightened for authenticated actors, required source label,
+-- 8 MVP types (actual_payment disabled before payments), verification consistency, participation dedupe.
 CREATE TABLE evidence (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  actor_user_id UUID REFERENCES app_users(id),
+  actor_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
   evidence_type TEXT NOT NULL CHECK (evidence_type IN (
     'problem_frequency', 'sample_offer', 'interview_opt_in', 'trial_opt_in',
-    'workflow_data', 'payment_intent', 'actual_payment', 'alternative_dissatisfaction', 'other'
+    'workflow_data', 'payment_intent', 'alternative_dissatisfaction', 'other'
   )),
-  summary TEXT NOT NULL CHECK (char_length(summary) <= 4000),
-  payload JSONB NOT NULL DEFAULT '{}'::JSONB,
+  summary TEXT NOT NULL CHECK (char_length(btrim(summary)) BETWEEN 3 AND 4000),
+  payload JSONB NOT NULL DEFAULT '{}'::JSONB CHECK (jsonb_typeof(payload) = 'object'),
   consent_scope TEXT NOT NULL DEFAULT 'private' CHECK (consent_scope IN ('private', 'workspace', 'public')),
   verification_status TEXT NOT NULL DEFAULT 'unverified' CHECK (verification_status IN ('unverified', 'verified', 'rejected')),
-  verified_by UUID REFERENCES app_users(id),
+  verified_by UUID REFERENCES app_users(id) ON DELETE RESTRICT,
   verified_at TIMESTAMPTZ,
-  source_label TEXT,
+  source_label TEXT NOT NULL CHECK (char_length(btrim(source_label)) BETWEEN 1 AND 200),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (
+    (verification_status = 'unverified' AND verified_by IS NULL AND verified_at IS NULL)
+    OR (verification_status IN ('verified', 'rejected') AND verified_by IS NOT NULL AND verified_at IS NOT NULL)
+  )
 );
 CREATE INDEX idx_evidence_wish_type ON evidence (wish_id, evidence_type, created_at DESC);
+CREATE INDEX idx_evidence_public_summary ON evidence (wish_id, evidence_type, consent_scope, verification_status);
+CREATE INDEX idx_evidence_actor_created ON evidence (actor_user_id, created_at DESC);
+-- Same user can submit sample/interview/trial intents independently, but never duplicates of the same intent type.
+CREATE UNIQUE INDEX uq_evidence_participation_actor_type
+  ON evidence (wish_id, actor_user_id, evidence_type)
+  WHERE evidence_type IN ('sample_offer', 'interview_opt_in', 'trial_opt_in', 'payment_intent');
 
-CREATE TABLE validation_activities (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  activity_type TEXT NOT NULL CHECK (activity_type IN ('interview', 'survey', 'sample_review', 'trial', 'alternative_research', 'other')),
-  title TEXT NOT NULL,
-  notes TEXT,
-  outcome TEXT,
-  activity_date TIMESTAMPTZ,
-  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'workspace', 'public')),
-  created_by UUID NOT NULL REFERENCES app_users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Note: validation_activities is intentionally NOT created in M3 (ADR-0005); manual validation
+-- checklists are carried by controlled statuses, evidence records, transition reasons and assessments.
 
 CREATE TABLE opportunity_assessments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  version INTEGER NOT NULL DEFAULT 1,
-  problem_strength JSONB NOT NULL DEFAULT '{}'::JSONB,
-  evidence_quality JSONB NOT NULL DEFAULT '{}'::JSONB,
-  solution_gap JSONB NOT NULL DEFAULT '{}'::JSONB,
-  mvp_feasibility JSONB NOT NULL DEFAULT '{}'::JSONB,
-  sustainability JSONB NOT NULL DEFAULT '{}'::JSONB,
-  payment_intent_note TEXT,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  -- JSONB inner keys are camelCase and mirror AssessmentDimension DTO (rating/rationale/evidenceRefs).
+  problem_strength JSONB NOT NULL CHECK (
+    jsonb_typeof(problem_strength) = 'object' AND problem_strength ? 'rating' AND problem_strength ? 'rationale' AND problem_strength ? 'evidenceRefs'
+  ),
+  evidence_quality JSONB NOT NULL CHECK (
+    jsonb_typeof(evidence_quality) = 'object' AND evidence_quality ? 'rating' AND evidence_quality ? 'rationale' AND evidence_quality ? 'evidenceRefs'
+  ),
+  solution_gap JSONB NOT NULL CHECK (
+    jsonb_typeof(solution_gap) = 'object' AND solution_gap ? 'rating' AND solution_gap ? 'rationale' AND solution_gap ? 'evidenceRefs'
+  ),
+  mvp_feasibility JSONB NOT NULL CHECK (
+    jsonb_typeof(mvp_feasibility) = 'object' AND mvp_feasibility ? 'rating' AND mvp_feasibility ? 'rationale' AND mvp_feasibility ? 'evidenceRefs'
+  ),
+  sustainability JSONB NOT NULL CHECK (
+    jsonb_typeof(sustainability) = 'object' AND sustainability ? 'rating' AND sustainability ? 'rationale' AND sustainability ? 'evidenceRefs'
+  ),
+  payment_intent_note TEXT CHECK (payment_intent_note IS NULL OR char_length(payment_intent_note) <= 2000),
   recommendation TEXT NOT NULL CHECK (recommendation IN ('continue_validation', 'ready_for_brief', 'not_now')),
-  overall_rationale TEXT NOT NULL,
-  assessed_by UUID NOT NULL REFERENCES app_users(id),
+  overall_rationale TEXT NOT NULL CHECK (char_length(btrim(overall_rationale)) BETWEEN 5 AND 5000),
+  assessed_by UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (wish_id, version)
 );
+CREATE INDEX idx_opportunity_assessments_wish ON opportunity_assessments (wish_id, version DESC);
 
 CREATE TABLE briefs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

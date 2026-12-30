@@ -77,3 +77,46 @@
   - 真实 Resend 邮件投递（真实 API Key 发信/退信）：未验证（无生产 API Key，本地与 E2E 使用 EMAIL_PROVIDER=file 捕获到 .tmp/mail）。
   - M2 GitHub Actions 远端 CI：未验证（按要求只做本地提交、未 git push）。
   - AT-001 全条 / AT-007～AT-020 / M3–M6 业务验收：未验证（未实现或部分子项如 AT-001 证据摘要延至 M3，C-02/AT-008 冲突留待 M3 开工前裁决）。
+[2026-12-31] M3: 证据收集、分诊与机会评估
+修改的部分:
+  - lib/http/client.ts: 添加 ApiClientError.details 字段，用于透传 ReadinessPolicy 缺失码等非场景键错误详情
+  - modules/evidence/dto.ts: EvidenceDto 新增可选 canVerify 字段（由 listEvidenceForActor 计算）
+  - modules/evidence/application/evidence-queries.ts: listEvidenceForActor 现计算 each EvidenceDto 的 canVerify 布尔值（基于 consentScope 与角色的服务端权限矩阵）
+  - components/wish/wish-evidence-panel.tsx: 移除外来 canVerifyIds prop，改用 initialEvidence 映射的 canVerify 字段渲染核验按钮
+  - components/wish/evidence-summary-panel.tsx: 新建公开证据摘要组件（8 类计数、去重参与人数、付费意愿非实际付款说明）
+  - components/wish/wish-card.tsx: 集成 EvidenceSummaryPanel 至卡片展示
+  - components/wish/public-wish-content-view.tsx: 替换 M3 旧文案，展示真实 evidenceSummary 与分诊阶段说明
+  - components/wish/public-wish-participation.tsx: 新建 PUB-006 参与验证组件（sample_offer/interview_opt_in/trial_opt_in 三分选项、consentScope 默认 private、sourceLabel 可编辑、409 EVIDENCE_DUPLICATE 友好提示、isPreview 不渲真实提交）
+  - app/wishes/[slug]/page.tsx: 挂载 PublicWishParticipation 至公开详情页 aside（服务端传入 internal id prop，勿暴露在 DTO 中）
+  - app/validated/page.tsx: 替换 M2 占位页，真实 listPublicWishes (status='validated') 列表与空态说明（仅人工确认转 validated 的公开需求出现）
+  - app/wishes/edit/[wishId]/page.tsx: 集成 WishEvidencePanel（新增/核验证据）与 StatusHistoryList 同渲染
+  - modules/evidence/constants.ts / modules/assessment/constants.ts: 保持客户端可安全引用的纯常量与 AssessmentDto 13 字段定义不变
+
+[2026-12-31] M4 半成品尝试（已回退，未实现）
+说明:
+  - 此前在工作区中出现过一版未完成的 M4 尝试（在 wish-form 增加「确认公开 Brief」勾选并要求服务端写入 brief_draft；在 readiness-policy 增加 briefConfirmed 并豁免 brief_not_confirmed_public；在 transition-policy 加入不完整的 M4 转换图；把 /build-opportunities 改成 validated 列表）。
+  - 该尝试与产品硬规则冲突（M3 尚无 Brief 实体，不得把“公开可见”当成“已确认公开 Brief”，也不得放宽 build_ready 硬前提），且类型检查不通过、状态图不完整。已按 ADR-0005 的 M3 边界全部回退，不构成已实现能力；M4 需在用户明确授权并按 C-06/C-08 写 ADR 后重新开始。
+验证方式:
+  - 回退后 pnpm verify、pnpm build、E2E 13 用例全部通过（见下方 M3 可用性修补条目与 docs/IMPLEMENTATION_STATUS.md）。
+
+[2026-12-31] 可用性修补：M3 治理闭环界面与平台审核入口
+修改的部分:
+  - components/wish/wish-governance-panel.tsx: 新增「推进状态与机会评估」客户端面板（受控状态流转、Readiness 清单、五维评估表单与版本列表）
+  - components/wish/status-history-list.tsx: 抽出共享状态历史组件（原因文案通用化、标注例外放行）
+  - app/wishes/edit/[wishId]/page.tsx: 接入治理面板；服务端计算可执行转换、准入检查、评估与证据选项；归档恢复提示与创建成功文案更新
+  - app/moderation/page.tsx、app/moderation/wishes/[wishId]/page.tsx: 平台审核员公开需求队列（搜索/状态筛选/分页）与审核详情（仅公开范围证据、核验与治理面板）
+  - components/layout/site-header.tsx: 审核员增加「审核队列」入口；阶段徽标更新为 M3 · 证据与验证
+  - scripts/set-moderator.mjs、package.json: pnpm moderator:grant / moderator:revoke 授予或撤销平台审核员
+  - app/page.tsx、app/discover/page.tsx、app/workspaces/[slug]/page.tsx、workspace-shell.tsx、wish-form.tsx、wish-evidence-panel.tsx、archive-wish-button.tsx: 修正过时的 M2/M3 文案；工作区概览新增真实验证进展统计与已开放/后续能力卡片
+  - README.md: 更新当前能力、本地完整体验流程、审核员命令与 M3 说明
+  - tests/e2e/m3-governance.spec.ts: 新增 2 个 E2E（状态推进/原因必填/归档恢复/评估；审核队列权限与公开范围隔离）
+  - tests/e2e/public-shell.spec.ts、tests/e2e/m2-wishes.spec.ts: 同步徽标与归档确认按钮断言
+
+完成的内容:
+  - 打通 M3 前端操作闭环：需求管理页可直接推进状态、查看准入检查并填写/追加五维评估；平台审核员有可用队列与审核详情页
+  - 修正界面中与真实能力不符的阶段文案（首页、Discover、工作区、需求表单、证据面板、归档）
+
+验证方式:
+  - pnpm verify exit 0（format/lint/typecheck + unit 14 文件 88 测试 + 真实 PG integration 11 文件 50 测试）
+  - pnpm build exit 0；E2E_PORT=3100 pnpm test:e2e 13 个 Chromium 测试全部通过
+  - 测试后主库业务表 0 行、wish_categories=10

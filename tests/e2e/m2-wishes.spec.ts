@@ -17,7 +17,7 @@ test.describe.configure({ mode: "serial" });
 const runId = randomUUID().replaceAll("-", "").slice(0, 8);
 const emailSuffix = `-${runId}@example.test`;
 
-// 17-field allowlist of toPublicWishDetail (must stay identical to dto.ts).
+// 18-field allowlist of toPublicWishDetail (must stay identical to dto.ts; M3 added evidenceSummary).
 const EXPECTED_PUBLIC_DETAIL_KEYS = [
   "publicRef",
   "slug",
@@ -36,6 +36,7 @@ const EXPECTED_PUBLIC_DETAIL_KEYS = [
   "currentSolution",
   "expectedOutcome",
   "impactDescription",
+  "evidenceSummary",
 ].sort();
 
 test.afterAll(async () => {
@@ -316,6 +317,7 @@ test("AT-001/006/023: anonymous public market, Chinese search, filters and stric
         "categoryKey",
         "categoryLabel",
         "createdAt",
+        "evidenceSummary",
         "occurrenceFrequency",
         "publicRef",
         "slug",
@@ -811,7 +813,7 @@ test("AT-004/005/022: accessible intake validation, live privacy preview, explic
       .locator("#archive-reason")
       .fill("团队已改用内部审批脚本解决");
     await author.page
-      .getByRole("button", { name: "确认归档（不可撤销）" })
+      .getByRole("button", { name: "确认归档", exact: true })
       .click();
     await expect(author.page.getByText(/此需求已归档/).first()).toBeVisible();
     await expect(

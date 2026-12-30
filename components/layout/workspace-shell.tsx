@@ -106,7 +106,7 @@ export function WorkspaceShell({
             >
               需求
             </Link>
-            {["验证 · M3", "Brief · M4", "建造 · M5"].map((label) => (
+            {["Brief · M4", "建造 · M5"].map((label) => (
               <span
                 key={label}
                 aria-disabled="true"

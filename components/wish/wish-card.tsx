@@ -9,6 +9,7 @@ import {
 import type { PublicWishSummary, WishPrivateDetail } from "@/modules/wish/dto";
 import { formatUtcDate } from "@/lib/ui/format";
 import { StatusPill } from "./status-pill";
+import { EvidenceSummaryPanel } from "./evidence-summary-panel";
 
 // 2026-12-30 M2: plain-text React rendering only; never render unescaped HTML.
 
@@ -59,6 +60,10 @@ export function WishCard({ wish }: { wish: PublicWishSummary }) {
           <WishTagList tags={wish.tags} />
         </div>
       ) : null}
+
+      <div className="mt-4 rounded-xl border border-line/70 bg-paper/60 px-3 py-2.5">
+        <EvidenceSummaryPanel summary={wish.evidenceSummary} compact />
+      </div>
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-5 text-xs text-muted">
         <span>

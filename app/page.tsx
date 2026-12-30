@@ -57,8 +57,10 @@ const steps = [
 
 const foundations = [
   "Auth.js 邮箱魔法链接登录与工作区角色权限",
-  "结构化需求录入（当前解决办法必填）",
-  "公开需显式同意，转私有立即从公开市场下架",
+  "结构化需求录入与显式公开同意（转私有立即下架）",
+  "证据类型、授权范围、人工核验与公开去重摘要",
+  "受控状态流转（提交 → 分诊 → 验证 → 已验证）",
+  "五维机会评估（评级、理由、证据引用，版本追加）",
   "搜索、类别/标签筛选、跨工作区隔离与限流幂等",
 ] as const;
 
@@ -269,7 +271,7 @@ export default async function HomePage() {
         >
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
             <div>
-              <Badge variant="green">M1–M2 已落地 · 公开需求市场</Badge>
+              <Badge variant="green">M1–M3 已落地 · 证据与验证</Badge>
               <h2
                 id="current-stage-title"
                 className="mt-5 max-w-[620px] text-3xl leading-tight font-bold tracking-[-0.03em] sm:text-4xl"
@@ -279,9 +281,9 @@ export default async function HomePage() {
                 再让真实需求流动起来。
               </h2>
               <p className="mt-5 max-w-[610px] text-[15px] leading-7 text-muted">
-                身份、工作区与权限（M1）以及公开需求市场与需求录入（M2）已经接入真实
-                PostgreSQL。证据收集与分诊验证（M3）、Brief
-                与建造（M4–M5）仍按里程碑边界等待后续实现。
+                身份、工作区与权限（M1）、公开需求市场与需求录入（M2），以及证据收集、人工核验、分诊流转与五维机会评估（M3）已经接入真实
+                PostgreSQL。Brief
+                与建造（M4）、交付与采用反馈（M5）仍按里程碑边界等待后续实现。
               </p>
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -306,22 +308,20 @@ export default async function HomePage() {
                 <p className="text-xs font-semibold tracking-[0.15em] text-lime">
                   当前阶段
                 </p>
-                <span className="font-mono text-sm text-white/60">M2</span>
+                <span className="font-mono text-sm text-white/60">M3</span>
               </div>
               <h3 className="mt-5 text-2xl leading-9 font-semibold">
-                需求市场与问题录入
+                证据、分诊与机会评估
               </h3>
               <ul className="mt-6 space-y-4 border-t border-white/15 pt-6 text-sm leading-6 text-white/78">
                 <li>新提交需求初始状态固定为「已提交」（submitted）</li>
-                <li>默认私有；公开必须显式勾选授权确认并可实时预览</li>
-                <li>
-                  公开 DTO 白名单过滤，绝不暴露邮箱、用户 ID 或工作区私密信息
-                </li>
-                <li>创建幂等、基础限流、状态历史与事务内审计</li>
+                <li>证据按类型与授权范围记录，人工核验后才计入公开摘要</li>
+                <li>受控流转：提交 → 分诊 → 验证中 → 已验证，不可跨级</li>
+                <li>五维评估逐项保存评级、理由与证据引用，不合成黑盒分数</li>
               </ul>
               <p className="mt-8 border-t border-white/15 pt-5 text-xs leading-6 text-white/55">
-                证据摘要（M3）与公开
-                Brief（M4）尚未开放，公开页只展示需求提出者授权的问题字段。
+                公开
+                Brief（M4）与建造/交付（M5）尚未开放；公开页只展示需求提出者授权的问题字段与聚合证据计数，不公开证据正文或身份。
               </p>
             </aside>
           </div>

@@ -59,6 +59,25 @@ export const WISH_STATUS_LABELS: Record<WishStatus, string> = {
   archived: "已归档",
 };
 
+// 2026-12-31: shared next-step guidance for every status (public detail, governance panel).
+export const WISH_STATUS_GUIDANCE: Record<WishStatus, string> = {
+  draft: "草稿尚未提交，提交后才会进入分诊流程。",
+  submitted: "当前处于「已提交」阶段，等待创建者或平台审核员分诊并收集证据。",
+  triage: "当前处于「分诊中」阶段，正在核对问题分类与补充材料。",
+  needs_info:
+    "当前等待补充关键信息（「待补充信息」），补充后将回到分诊或验证。",
+  validating: "当前处于「验证中」阶段，正在收集样本、访谈与工作流数据等证据。",
+  validated:
+    "当前处于「已验证」阶段，已有可解释的证据支持问题成立，等待后续 Brief 编译（M4）。",
+  brief_draft: "正在起草建造需求包（Brief，M4 开放）。",
+  build_ready: "Brief 已确认并公开，可作为建造机会（M4 开放）。",
+  building: "至少有一个建造项目正在进行（M5 开放）。",
+  shipped: "已有可运行交付物；是否被采用仍需真实试用反馈（M5 开放）。",
+  adopted: "已有授权测试者确认真实试用并解决了核心问题。",
+  not_now: "当前状态为「暂不推进」，经重新评估后可恢复到分诊中。",
+  archived: "需求已归档，不再出现在公开市场；有权限的管理者可按规则恢复。",
+};
+
 // Public discovery never lists draft or archived wishes.
 export const PUBLIC_WISH_STATUSES = [
   "submitted",

@@ -23,7 +23,10 @@ import {
 } from "@/modules/access/policy";
 import { getActor } from "@/modules/auth/actor";
 import { getWorkspaceOverview } from "@/modules/workspace/application/workspace-service";
-import { countActiveWorkspaceWishes } from "@/modules/wish/application/wish-queries";
+import {
+  countActiveWorkspaceWishes,
+  countWorkspaceValidationWishes,
+} from "@/modules/wish/application/wish-queries";
 
 export const metadata: Metadata = {
   title: "工作区概览",
@@ -55,33 +58,42 @@ export default async function WorkspaceOverviewPage({
 
   const managesInvitations = canViewInvitations(workspace.role);
   // 2026-12-30 M2: real non-archived wish count scoped to this workspace and member.
-  const activeWishCount = await countActiveWorkspaceWishes(
-    workspace.id,
-    actor.id,
-  );
-  const futureModules = [
+  const [activeWishCount, validationCounts] = await Promise.all([
+    countActiveWorkspaceWishes(workspace.id, actor.id),
+    countWorkspaceValidationWishes(workspace.id, actor.id),
+  ]);
+  const moduleCards: ReadonlyArray<{
+    title: string;
+    milestone: string;
+    description: string;
+    icon: typeof FlaskConical;
+    href: string | null;
+  }> = [
     {
-      title: "证据与验证",
-      milestone: "M3",
+      title: "证据、分诊与机会评估",
+      milestone: "已开放",
       description:
-        "需求录入已开放；证据类型（样本、访谈、试用意愿等）、公开证据摘要与人工分诊验证将在 M3 接入。",
+        "在需求详情页提交样本、访谈、试用意愿与工作流数据等证据，经人工核验后按受控状态逐步推进，并填写五维机会评估。",
       icon: FlaskConical,
+      href: `/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`,
     },
     {
       title: "Brief 与建造",
       milestone: "M4–M5",
       description:
-        "人工确认的 Brief、公开建造机会、申请/项目、交付与试用反馈尚未实现。",
+        "人工确认的 Brief、公开建造机会、承接申请与建造项目尚未实现。",
       icon: Rocket,
+      href: null,
     },
     {
-      title: "通知与反馈",
-      milestone: "M4–M5",
+      title: "交付与采用反馈",
+      milestone: "M5",
       description:
-        "站内通知、交付审核与采用反馈将按依赖顺序推进，不用占位按钮冒充能力。",
+        "交付物提交、授权试用反馈与「已采用」判定尚未实现；通知随后续里程碑一并补齐。",
       icon: FileText,
+      href: null,
     },
-  ] as const;
+  ];
 
   return (
     <WorkspaceShell
@@ -109,7 +121,7 @@ export default async function WorkspaceOverviewPage({
           </p>
           <p className="mt-4 max-w-2xl text-[15px] leading-7 text-muted">
             {workspace.description ??
-              "这个工作区还没有填写简介。你可以先从成员与角色开始，后续里程碑再接入需求验证。"}
+              "这个工作区还没有填写简介。你可以先提交工作区需求，或在需求详情页补充证据并推进验证。"}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-3">
@@ -206,39 +218,90 @@ export default async function WorkspaceOverviewPage({
             </Link>
           </div>
         </div>
+        <div className="rounded-[20px] border border-line bg-white p-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-muted">验证进展</p>
+            <FlaskConical aria-hidden="true" size={19} className="text-green" />
+          </div>
+          <p className="mt-4 flex items-baseline gap-2 font-mono text-4xl font-bold tracking-tight">
+            {validationCounts.validated}
+            <span className="text-sm font-semibold text-muted">
+              已验证 / {validationCounts.validating} 验证中
+            </span>
+          </p>
+          <p className="mt-2 text-xs leading-5 text-muted">
+            来自本工作区仍在流程中需求的真实现状；打开任一需求详情即可补充证据、推进状态或填写评估。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
+            <Link
+              href={`/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}&status=validating`}
+              className="text-green hover:underline"
+            >
+              查看验证中需求
+            </Link>
+            <Link
+              href={`/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}&status=validated`}
+              className="text-green hover:underline"
+            >
+              查看已验证需求
+            </Link>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="next-modules-title" className="mt-10">
         <p className="text-xs font-semibold tracking-[0.15em] text-green">
-          M3–M5 BOUNDARY
+          能力边界
         </p>
         <h2
           id="next-modules-title"
           className="mt-2 text-2xl font-bold tracking-[-0.025em]"
         >
-          需求录入已开放，验证与建造按里程碑推进
+          验证已开放，Brief 与建造按里程碑推进
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          当前页面只展示真实的成员关系、角色能力与需求计数。下面这些后续模块尚未开放，所以使用不可操作的说明卡片。
+          当前页面只展示真实的成员关系、角色能力与需求计数。「证据、分诊与机会评估」已在需求详情页可用；下面标注后续里程碑的模块尚未开放，因此只展示说明卡片，不提供占位按钮。
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-3">
-          {futureModules.map((module) => {
+          {moduleCards.map((module) => {
             const Icon = module.icon;
+            const isOpen = module.href !== null;
             return (
               <article
                 key={module.title}
-                className="rounded-[20px] border border-dashed border-line bg-white/70 p-5"
+                className={`rounded-[20px] border p-5 ${
+                  isOpen
+                    ? "border-line bg-white"
+                    : "border-dashed border-line bg-white/70"
+                }`}
               >
                 <div className="flex items-center justify-between gap-3">
-                  <span className="grid size-10 place-items-center rounded-xl bg-paper text-muted">
+                  <span
+                    className={`grid size-10 place-items-center rounded-xl ${
+                      isOpen
+                        ? "bg-green-soft text-green"
+                        : "bg-paper text-muted"
+                    }`}
+                  >
                     <Icon aria-hidden="true" size={19} />
                   </span>
-                  <Badge variant="neutral">{module.milestone}</Badge>
+                  <Badge variant={isOpen ? "green" : "neutral"}>
+                    {module.milestone}
+                  </Badge>
                 </div>
                 <h3 className="mt-5 font-bold">{module.title}</h3>
                 <p className="mt-2 text-sm leading-6 text-muted">
                   {module.description}
                 </p>
+                {module.href ? (
+                  <Link
+                    href={module.href}
+                    className="mt-4 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-green hover:underline"
+                  >
+                    进入工作区需求
+                    <ArrowRight aria-hidden="true" size={14} />
+                  </Link>
+                ) : null}
               </article>
             );
           })}

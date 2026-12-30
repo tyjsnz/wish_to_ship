@@ -111,12 +111,13 @@ Wish-to-Ship 是“真实问题 → 证据验证 → 可解释的机会评估 �
 | C-13 | M2 | 没有正式类别种子或允许值，`category_key` 只是可空字符串；PRD 要求排序但 OpenAPI 无 `sort`；PostgreSQL `to_tsvector('simple', …)` 对无空格中文的召回能力不足；原型中的演示类别和数字不能当生产数据。 | M2 前确定有标签映射的最小类别表/种子；排序和筛选字段使用白名单，分页总数与过滤一致。用中文查询样例验证 tsvector/ILIKE，必要时在同一 PostgreSQL 上加 `pg_trgm` 或采用可测试的归一化搜索方案，不引入外部搜索集群。首页不得展示编造的库存量、用户数或付款记录。 |
 | C-14 | 发布前 | PRD 要求用户导出/删除数据，但没有删除/匿名化端点和保留期限；项目所有者已在 GitHub 初始提交提供 Apache-2.0 `LICENSE`（2026-12-21 交接时确认保留），但相关法律审查仍需进行；隐私政策、条款、内容审核和数据保留属于上线阻断项。 | 这些不阻塞 M0/M1 编码，但必须进入 M6 发布清单并在上线前由产品/法务裁决。在此之前不承诺尚未实现的删除 SLA，不替换现有 LICENSE，不收集超出 MVP 所需的个人数据。 |
 
-#### 裁决状态速查（2026-12-30 M2 收口更新）
+#### 裁决状态速查（2026-12-31 M3 收口更新）
 
+- **已在 M3 落地并关闭 M3 范围**：C-02（用户授权后 AT-008 已修订为 `submitted → triage → validating` 两步并补无权限断言，M3 按此实现）；C-03 的 M3 部分（`ReadinessPolicy m3-v1` 版本化、独立证据按不同已认证 actor 去重、高质量证据仅认 `verified` 且 `workflow_data` 且非 owner、硬前提不可豁免、平台 Moderator 例外被阻断时审计）；C-04 的平台治理部分（`/moderation` 仅公开需求与 public 证据、私有需求一律 404、`build_ready` 例外仅平台 Moderator）；C-11（8 类 payload strict、参与承诺类去重、五维 `rating`/`rationale`/`evidenceRefs` 三键与引用权限校验、`actual_payment` 拒绝）；C-12 的 M3 部分（9 组 M3 路由契约与错误响应冻结、证据幂等与 60 次/小时限流）；C-01/C-07/C-13 维持 M2 结论。以上详见 ADR-0005。
 - **已在 M1 落地**：C-05（Auth.js 邮箱魔法链接 + `EmailProvider` 端口 + `auth_*` 表与 `app_users` 映射 + 邀请须登录且邮箱匹配、只存哈希，ADR-0003）；C-12 的 M1 部分（工作区/成员/邀请/所有权端点契约与统一错误包络）。
 - **已在 M2 落地并关闭 M2 范围**：C-01（`current_solution` NOT NULL 2–2000，表单/服务/DB CHECK/OpenAPI 同步）；C-07（可见性仅走专用 `POST .../visibility`，`confirmPublicConsent===true` 强制，私有→公开与重新公开写入新的 `publicConsentAt` 且重新公开严格递增，公开→私有清空，CHECK 强制双向一致，`PATCH` strict 拒绝 `visibility`，预览与公开详情共用 `toPublicWishDetail` + `PublicWishContentView`）；C-13（`wish_categories` 表 + 10 个类别幂等种子、`sort` 白名单、分页 `total`/`items` 同事务一致、`pg_trgm` GIN + 转义 `ILIKE` 中文分词 AND 实测召回，首页无编造数字）；C-12 的 M2 部分（M2 7 路径契约与成功/错误 Schema 冻结、`Idempotency-Key` 哈希表与重放/冲突/429 `Retry-After` 持久化落地、严格 DTO `additionalProperties: false`）。以上详见 ADR-0004。
 - **部分落地、剩余部分随所属里程碑继续**：C-04（M1 Owner/Admin/Member、最后 Owner 保护、显式所有权转移已落地；M2 Wish 内“个人仅创建者、工作区当前成员读、创建者或 Owner/Admin 管、退出成员 404、平台 Moderator 不自动获得私有读权”已落地并关闭 M2 部分；平台 Moderator 内容治理后台与 `build_ready` 例外批准权限留 M3）；C-12 的 M3–M6 部分（Brief 读写/发布/版本/Markdown、BuildProject 读取、交付审核、通知、分诊申请列表等仍未实现，继续在对应里程碑契约先行补齐）。
-- **保持开放、不得误标已解决**：**C-02 明确保持开放**——`docs/ACCEPTANCE_TESTS.md` 的 AT-008 仍写 `submitted` 直跳 `validating`，本轮刻意不改验收标准文件、也不提前做 `/transition`，必须在 **M3 开工前**由用户确认后把 AT-008 修订为 `submitted → triage → validating` 两步并补无权限断言。C-03 的版本化 `ReadinessPolicy` 细则与独立/高质量证据定义（M3 开工前确认 M3 部分，`build_ready` 完整判定 M4）、C-11（M3 证据/评估 Schema 与去重）、C-06（M4）、C-08（M4）、C-09/C-10（M5）、C-14（M6/上线前）均按原里程碑保持开放。
+- **保持开放、不得误标已解决**：C-03 的 M4 部分（`build_ready` 的 Brief 条件与 `mvp_scope_missing`/`acceptance_criteria_missing` 由真实 Brief 计算）、C-04 的 M4 部分（Brief/建造机会管理与申请审批归属）、C-06（M4：以申请为中心的 BuildProject 与项目状态历史）、C-08（M4：Brief 字段/发布/确认/版本/Markdown 契约与公开机会条件）、C-09/C-10（M5）、C-12 的 M4–M6 部分、C-14（上线前）均按原里程碑保持开放。**C-02 已关闭**（AT-008 已修订为两步并在 M3 实现验证）；C-11（M3 范围）已关闭。
 
 ### 3.1 需要在开工前确认的最小决策集
 

@@ -140,6 +140,7 @@ const SUMMARY_KEYS = [
   "occurrenceFrequency",
   "createdAt",
   "updatedAt",
+  "evidenceSummary",
 ].sort();
 
 const PUBLIC_DETAIL_KEYS = [
@@ -152,8 +153,9 @@ const PUBLIC_DETAIL_KEYS = [
   "impactDescription",
 ].sort();
 
+// 2026-12-31 M3: WishPrivateDetail intentionally does NOT include evidenceSummary (26 keys).
 const PRIVATE_DETAIL_KEYS = [
-  ...PUBLIC_DETAIL_KEYS,
+  ...PUBLIC_DETAIL_KEYS.filter((key) => key !== "evidenceSummary"),
   "id",
   "visibility",
   "ownerUserId",

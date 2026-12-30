@@ -27,6 +27,11 @@ import {
   loadAccessibleWish,
   toPrivateWishSource,
 } from "./access";
+import { loadGovernanceWish } from "./governance-access";
+import {
+  getPublicEvidenceSummariesMap,
+  getPublicEvidenceSummary,
+} from "@/modules/evidence/application/evidence-summary";
 
 export interface WishPage<T> {
   items: T[];
@@ -130,7 +135,8 @@ const PUBLIC_SUMMARY_SELECT = Prisma.sql`
   w."updated_at" AS "updatedAt"
 `;
 
-const PUBLIC_DETAIL_SELECT = Prisma.sql`
+// 2026-12-31 M3: exported for moderation queue query (same explicit public column list).
+export const PUBLIC_DETAIL_SELECT = Prisma.sql`
   ${PUBLIC_SUMMARY_SELECT},
   w."target_user" AS "targetUser",
   w."usage_scenario" AS "usageScenario",
@@ -164,17 +170,27 @@ export async function listPublicWishes(
       WHERE ${whereSql}
     `);
     const total = countRows[0]?.count ?? 0;
-    const rows = await tx.$queryRaw<PublicSummaryDbRow[]>(Prisma.sql`
-      SELECT ${PUBLIC_SUMMARY_SELECT}
+    // Internal query also fetches id solely to join the aggregate summary map;
+    // toPublicWishSummary still emits only the explicit 12 public keys.
+    const rows = await tx.$queryRaw<(PublicSummaryDbRow & { id: string })[]>(
+      Prisma.sql`
+      SELECT ${PUBLIC_SUMMARY_SELECT}, w."id" AS "id"
       FROM "wishes" w
       LEFT JOIN "wish_categories" c ON c."key" = w."category_key"
       WHERE ${whereSql}
       ORDER BY ${orderSql}
       LIMIT ${query.limit} OFFSET ${offset}
-    `);
+    `,
+    );
+    const summaryMap = await getPublicEvidenceSummariesMap(
+      tx,
+      rows.map((row) => row.id),
+    );
 
     return {
-      items: rows.map(toPublicWishSummary),
+      items: rows.map((row) =>
+        toPublicWishSummary(row, summaryMap.get(row.id)),
+      ),
       page: query.page,
       limit: query.limit,
       total,
@@ -189,18 +205,23 @@ export async function getPublicWishBySlug(
   if (!/^[a-z0-9]{18}$/.test(slug)) {
     throw wishNotFound();
   }
-  const rows = await db.$queryRaw<PublicDetailDbRow[]>(Prisma.sql`
-    SELECT ${PUBLIC_DETAIL_SELECT}
-    FROM "wishes" w
-    LEFT JOIN "wish_categories" c ON c."key" = w."category_key"
-    WHERE ${publicVisibilityCondition()} AND w."slug" = ${slug}
-    LIMIT 1
-  `);
-  const row = rows[0];
-  if (!row) {
-    throw wishNotFound();
-  }
-  return toPublicWishDetail(row);
+  return db.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<(PublicDetailDbRow & { id: string })[]>(
+      Prisma.sql`
+      SELECT ${PUBLIC_DETAIL_SELECT}, w."id" AS "id"
+      FROM "wishes" w
+      LEFT JOIN "wish_categories" c ON c."key" = w."category_key"
+      WHERE ${publicVisibilityCondition()} AND w."slug" = ${slug}
+      LIMIT 1
+    `,
+    );
+    const row = rows[0];
+    if (!row) {
+      throw wishNotFound();
+    }
+    const evidenceSummary = await getPublicEvidenceSummary(tx, row.id);
+    return toPublicWishDetail(row, evidenceSummary);
+  });
 }
 
 function privateOrderBy(
@@ -333,20 +354,22 @@ export async function getPrivateWishForActor(
   );
 }
 
+// 2026-12-31 M3: allowed for private Wish readers and public-Wish platform Moderators (ADR-0005 §7.2).
 export async function listWishStatusHistoryForActor(
   actor: Actor,
   wishId: string,
   db: DbClient = getPrismaClient(),
 ): Promise<WishStatusHistoryItem[]> {
-  await loadAccessibleWish(db, wishId, actor.id);
+  const context = await loadGovernanceWish(db, wishId, actor);
   const rows = await db.wishStatusHistory.findMany({
-    where: { wishId },
+    where: { wishId: context.wish.id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
       fromStatus: true,
       toStatus: true,
       reason: true,
+      exceptionApproved: true,
       createdAt: true,
     },
   });
@@ -355,6 +378,7 @@ export async function listWishStatusHistoryForActor(
     fromStatus: row.fromStatus ? parseWishStatus(row.fromStatus) : null,
     toStatus: parseWishStatus(row.toStatus),
     reason: row.reason,
+    exceptionApproved: row.exceptionApproved,
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -372,4 +396,25 @@ export async function countActiveWorkspaceWishes(
   return db.wish.count({
     where: { workspaceId, status: { not: "archived" }, archivedAt: null },
   });
+}
+
+/** 2026-12-31 M3: workspace validation/validated counts for Overview cards. */
+export async function countWorkspaceValidationWishes(
+  workspaceId: string,
+  actorUserId: string,
+  db: DbClient = getPrismaClient(),
+): Promise<{ validating: number; validated: number }> {
+  const role = await getActiveWorkspaceRole(db, actorUserId, workspaceId);
+  if (!role) {
+    throw workspaceNotFound();
+  }
+  const [validating, validated] = await Promise.all([
+    db.wish.count({
+      where: { workspaceId, status: "validating", archivedAt: null },
+    }),
+    db.wish.count({
+      where: { workspaceId, status: "validated", archivedAt: null },
+    }),
+  ]);
+  return { validating, validated };
 }

@@ -29,6 +29,7 @@ import {
 } from "@/modules/wish/constants";
 import {
   buildWishSummary,
+  emptyPublicEvidenceSummary,
   type PublicWishDetail,
   type WishCategoryDto,
   type WishPrivateDetail,
@@ -190,6 +191,8 @@ export function WishForm({
     impactDescription: impactDescription.trim()
       ? impactDescription.trim()
       : null,
+    // 2026-12-31 M3: preview carries the same 8-key summary shape (all zero, no fake data).
+    evidenceSummary: emptyPublicEvidenceSummary(),
   };
 
   function updateVisibility(next: WishVisibility) {
@@ -947,8 +950,7 @@ export function WishForm({
                   : "以私有方式提交需求"}
             </Button>
             <p className="mt-3 text-xs leading-5 text-muted">
-              提交成功后初始状态固定为「已提交」（submitted）。证据补充、人工分诊与验证将在
-              M3 开放。
+              提交成功后初始状态固定为「已提交」（submitted）。之后可在需求详情页补充证据、推进分诊与验证，并填写五维机会评估。
             </p>
           </section>
 

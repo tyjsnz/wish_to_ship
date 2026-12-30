@@ -49,3 +49,6 @@ next-env.d.ts
 
 # generated Prisma client
 /lib/generated/
+
+# workspace agent memory
+/.workbuddy/

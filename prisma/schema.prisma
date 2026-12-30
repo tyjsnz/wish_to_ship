@@ -87,6 +87,10 @@ model AppUser {
   ownedWishes         Wish[]                @relation("WishOwner")
   wishStatusChanges   WishStatusHistory[]   @relation("WishStatusHistoryActor")
   idempotencyKeys     IdempotencyKey[]
+  // 2026-12-31 M3: evidence submitted by this user, evidence verified by this user, assessments authored.
+  evidenceSubmitted   Evidence[]            @relation("EvidenceActor")
+  evidenceVerified    Evidence[]            @relation("EvidenceVerifier")
+  opportunityAssessments OpportunityAssessment[] @relation("AssessmentAssessor")
 
   @@map("app_users")
 }
@@ -205,6 +209,8 @@ model Wish {
   workspace           Workspace?          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   statusHistory       WishStatusHistory[]
   idempotencyKeys     IdempotencyKey[]
+  evidence            Evidence[]
+  opportunityAssessments OpportunityAssessment[]
 
   @@index([ownerUserId, createdAt(sort: Desc)])
   @@index([workspaceId, createdAt(sort: Desc)])
@@ -234,6 +240,8 @@ model IdempotencyKey {
   keyHash     String   @map("key_hash")
   requestHash String   @map("request_hash")
   wishId      String   @map("wish_id") @db.Uuid
+  // 2026-12-31 M3 (ADR-0005): polymorphic target id (e.g. evidence.id for scope='evidence.create'); no FK.
+  resourceId  String?  @map("resource_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   actor       AppUser  @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
   wish        Wish     @relation(fields: [wishId], references: [id], onDelete: Cascade)
@@ -241,4 +249,52 @@ model IdempotencyKey {
   @@unique([actorUserId, scope, keyHash])
   @@index([createdAt])
   @@map("idempotency_keys")
+}
+
+// 2026-12-31 M3: demand evidence (8 MVP types; actual_payment intentionally excluded at DB level).
+model Evidence {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  wishId             String    @map("wish_id") @db.Uuid
+  actorUserId        String    @map("actor_user_id") @db.Uuid
+  evidenceType       String    @map("evidence_type")
+  summary            String
+  payload            Json      @default("{}") @map("payload") @db.JsonB
+  consentScope       String    @default("private") @map("consent_scope")
+  verificationStatus String    @default("unverified") @map("verification_status")
+  verifiedBy         String?   @map("verified_by") @db.Uuid
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz(6)
+  sourceLabel        String    @map("source_label")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  wish               Wish      @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  actor              AppUser   @relation("EvidenceActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  verifier           AppUser?  @relation("EvidenceVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
+
+  @@index([wishId, evidenceType, createdAt(sort: Desc)])
+  @@index([wishId, evidenceType, consentScope, verificationStatus])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@map("evidence")
+}
+
+// 2026-12-31 M3: immutable versioned five-dimension opportunity assessments (no black-box total score).
+model OpportunityAssessment {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  wishId            String   @map("wish_id") @db.Uuid
+  version           Int
+  problemStrength   Json     @map("problem_strength") @db.JsonB
+  evidenceQuality   Json     @map("evidence_quality") @db.JsonB
+  solutionGap       Json     @map("solution_gap") @db.JsonB
+  mvpFeasibility    Json     @map("mvp_feasibility") @db.JsonB
+  sustainability    Json     @map("sustainability") @db.JsonB
+  paymentIntentNote String?  @map("payment_intent_note")
+  recommendation    String
+  overallRationale  String   @map("overall_rationale")
+  assessedBy        String   @map("assessed_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  wish              Wish     @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  assessor          AppUser  @relation("AssessmentAssessor", fields: [assessedBy], references: [id], onDelete: Restrict)
+
+  @@unique([wishId, version])
+  @@index([wishId, version(sort: Desc)])
+  @@map("opportunity_assessments")
 }

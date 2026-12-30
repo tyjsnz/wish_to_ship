@@ -55,14 +55,33 @@ export function idempotencyConflict(): AppError {
   });
 }
 
-export function wishRateLimited(retryAfterSeconds: number): AppError {
+// 2026-12-31 M3: optional custom message for evidence submission rate limit (M2 default unchanged).
+export function wishRateLimited(
+  retryAfterSeconds: number,
+  message = "创建需求过于频繁，请稍后再试。",
+): AppError {
   const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
   return new AppError({
     code: "RATE_LIMITED",
     status: 429,
-    message: "创建需求过于频繁，请稍后再试。",
+    message,
     details: { retryAfterSeconds: seconds },
     headers: { "Retry-After": String(seconds) },
+  });
+}
+
+// 2026-12-31 M3 (ADR-0005 §6): build_ready hard gate (AT-009 / AT-010).
+export function buildReadinessBlocked(details: {
+  policyVersion: string;
+  missingConditions: string[];
+  waivableMissingConditions: string[];
+}): AppError {
+  return new AppError({
+    code: "BUILD_READINESS_BLOCKED",
+    status: 409,
+    message:
+      "当前需求尚未满足进入待建造（build_ready）的条件，请查看缺失条件列表。",
+    details: { ...details },
   });
 }
 
