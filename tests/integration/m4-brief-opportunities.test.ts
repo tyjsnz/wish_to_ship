@@ -830,7 +830,7 @@ describe("M4 applications, decisions & BuildProject (AT-015)", () => {
       false,
     );
     expect(JSON.stringify(application1).includes(builder1.email)).toBe(false);
-    expect(await prisma.buildProject.count()).toBe(0);
+    expect(await prisma.buildProject.count({ where: { briefId } })).toBe(0);
     expect(
       (await prisma.wish.findUniqueOrThrow({ where: { id: wish.id } })).status,
     ).toBe("build_ready");
@@ -914,7 +914,7 @@ describe("M4 applications, decisions & BuildProject (AT-015)", () => {
     expect((await repeat.json()).error.code).toBe("APPLICATION_NOT_PENDING");
 
     // Exactly one project, one project status history row and one build_ready->building history.
-    expect(await prisma.buildProject.count()).toBe(1);
+    expect(await prisma.buildProject.count({ where: { briefId } })).toBe(1);
     const projectHistory = await prisma.buildProjectStatusHistory.findMany({
       where: { buildProjectId: project1.id },
     });
@@ -977,7 +977,7 @@ describe("M4 applications, decisions & BuildProject (AT-015)", () => {
     const accept2Body = await accept2.json();
     expect(accept2Body.project.id).not.toBe(project1.id);
     expect(accept2Body.application.projectId).toBe(accept2Body.project.id);
-    expect(await prisma.buildProject.count()).toBe(2);
+    expect(await prisma.buildProject.count({ where: { briefId } })).toBe(2);
     // Second accept does not write another Wish transition.
     expect(
       await prisma.wishStatusHistory.count({
@@ -1015,7 +1015,7 @@ describe("M4 applications, decisions & BuildProject (AT-015)", () => {
       projectId: null,
     });
     expect(rejected.decidedAt).not.toBeNull();
-    expect(await prisma.buildProject.count()).toBe(2);
+    expect(await prisma.buildProject.count({ where: { briefId } })).toBe(2);
     expect(
       await prisma.auditLog.count({
         where: {

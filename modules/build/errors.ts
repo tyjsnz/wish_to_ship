@@ -41,3 +41,29 @@ export function projectNotFound(): AppError {
     message: "建造项目不存在或你无权访问。",
   });
 }
+
+// 2026-12-31 M5 (ADR-0007 §3): delivery and project progress errors.
+
+export function projectStateConflict(message?: string): AppError {
+  return new AppError({
+    code: "PROJECT_STATE_CONFLICT",
+    status: 409,
+    message: message ?? "当前建造项目状态不允许执行此操作。",
+  });
+}
+
+export function deliveryNotFound(): AppError {
+  return new AppError({
+    code: "DELIVERY_NOT_FOUND",
+    status: 404,
+    message: "交付记录不存在或你无权访问。",
+  });
+}
+
+export function deliveryStateConflict(message?: string): AppError {
+  return new AppError({
+    code: "DELIVERY_STATE_CONFLICT",
+    status: 409,
+    message: message ?? "当前交付状态不允许执行此操作。",
+  });
+}

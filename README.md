@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列，以及 M4 Brief、公开建造机会与承接申请**（M0–M4 本地关口已通过；M2/M3/M4 仅本地提交、未推送远端）。BuildUpdate 进度更新、交付与交付审核、试用反馈 `adopted`、通知 outbox 与 Shipped 案例页尚未实现（`/shipped` 仍是诚实占位页）。Docker 运行时与真实 Resend 投递仍未验证。
+> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列、M4 Brief/公开建造机会与承接申请，以及 M5 交付、试用反馈、采用与公开 Shipped 案例**（M0–M5 本地关口已通过；M2–M5 仅本地提交、未推送远端）。站内通知已可用（仅数据库内通知，尚无邮件 outbox）；M6 的横切加固、上线前合规（C-14）、支付与 AI 尚未实现。Docker 运行时与真实 Resend 投递仍未验证。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -23,6 +23,7 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 - [M2 需求市场、公开同意与中文搜索裁决](docs/adr/0004-m2-wish-market-and-consent.md)
 - [M3 证据、分诊与机会评估裁决](docs/adr/0005-m3-evidence-triage-and-assessment.md)
 - [M4 Brief 与建造机会裁决](docs/adr/0006-m4-brief-and-build-opportunities.md)
+- [M5 交付、试用反馈与采用裁决](docs/adr/0007-m5-delivery-feedback-and-adoption.md)
 - [跨机器交接手册（Windows + DeepSeek Harness）](HANDOFF.md)
 - [仓库 Agent 约束](AGENTS.md)
 
@@ -144,7 +145,7 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 - `EMAIL_CAPTURE_DIR`：本地捕获目录，默认 `.tmp/mail`。
 - `EMAIL_PROVIDER_API_KEY`、`EMAIL_FROM`：Resend 适配器使用的密钥与发件人；真实密钥只在部署环境设置。
 - `ALLOW_LOCAL_EMAIL_CAPTURE`：仅 Playwright 本地测试服务在 production 模式下允许 `file` 的显式保护值；正常生产不得启用。
-- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M4 均不调用 AI Provider 或对象存储。
+- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M5 均不调用 AI Provider 或对象存储。
 - `NEXT_OUTPUT=standalone`：仅容器构建使用，`Dockerfile` 已设置。
 
 `lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。Auth.js 配置懒初始化，构建阶段不需要数据库或运行时密钥。
@@ -154,8 +155,11 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 ```text
 app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
   api/auth/         Auth.js 认证路由
-  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*`，M3 证据/核验/流转/评估/就绪/审核，M4 Brief/确认/发布/撤回/导出、公开机会、承接申请/决策、建造项目 API
-  builds/           登录用户的“我的承接”（我的申请与我的建造项目）
+  api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*`，M3 证据/核验/流转/评估/就绪/审核，M4 Brief/确认/发布/撤回/导出、公开机会、承接申请/决策、建造项目 API，M5 进度更新/交付/审核/试用反馈/测试者授权/采用与撤回/公开已采用案例/站内通知 API
+  builds/           登录用户的“我的承接”与 `/builds/[projectId]` 项目工作台（交付、审核、进度更新）
+  feedback/         试用反馈页 `/feedback/[deliveryId]`
+  shipped/          公开已采用案例列表与详情（仅 adopted + public + 未归档 + 公开同意）
+  notifications/    站内通知列表
   build-opportunities/ 匿名公开建造机会列表与详情（含登录后申请入口）
   sign-in/          登录与检查邮箱
   moderation/       平台审核员公开需求队列与审核详情（仅公开范围）
@@ -177,8 +181,10 @@ modules/wish/       Wish 常量、strict 校验、公共/私有 DTO、权限策�
 modules/evidence/   证据校验、权限策略、录入/核验服务与去重公开摘要
 modules/assessment/ 五维评估版本化存储、校验与查询
 modules/brief/      Brief 常量/校验/DTO/错误/Markdown 渲染、Brief 版本/确认/发布/撤回/导出服务、公开机会查询
-modules/build/      承接申请/决策校验、DTO、申请与 BuildProject 事务服务
-modules/audit/      审计写入（含 wish/证据/评估/brief/申请/项目实体类型）
+modules/build/      承接申请/决策、交付/审核/进度更新校验、DTO 与事务服务
+modules/feedback/   测试者授权、试用反馈与撤回、`AdoptionPolicy m5-v1`、公开 Shipped 查询
+modules/notification/ 站内通知写入、列表与已读
+modules/audit/      审计写入（含 wish/证据/评估/brief/申请/项目/授权/交付/反馈实体类型）
 scripts/            运维脚本（如 set-moderator.mjs 平台审核员授权）
 prisma/             schema、版本化迁移与 seed
 tests/              单元、真实数据库集成、Playwright E2E
@@ -204,30 +210,42 @@ docs/               产品/工程/ADR/实施状态
 - 权限与隔离：个人 Wish 仅创建者可见/可管；工作区 Wish 当前有效成员只读、创建者（仍是成员）或工作区 Owner/Admin 管理；退出成员/非成员/跨工作区/不存在 ID 统一 404（响应除 `requestId` 外一致），可见但无权管理返回 403；平台 Moderator 不自动获得私有读取权。
 - 专用归档：`POST /api/v1/wishes/{wishId}/archive` 仅允许 `submitted → archived`（行锁重读、两段式 UI 确认），原子写 `archived_at`、`wish_status_history` 与 `audit_logs`，重复归档 409；归档后的恢复按 M3 受控流转规则执行；不提供任意 `status` 修改接口或物理删除。
 - 幂等与反垃圾：`POST /api/v1/wishes` 支持可选 `Idempotency-Key`（库内只存 SHA-256），同键同负载重放 200 且不重复写数据、不耗限流额度，同键不同负载 409；单 actor 每小时创建 ≥20 次返回 429 并带 `Retry-After`。
-- 10 个参考类别字典由 `pnpm db:seed` 幂等 upsert（不插入任何用户、工作区或 Wish 演示数据）；`api/openapi.yaml` 已冻结上述 M2 契约，M3–M5 草案在说明中标注未实现。
+- 10 个参考类别字典由 `pnpm db:seed` 幂等 upsert（不插入任何用户、工作区或 Wish 演示数据）；M2 契约已冻结于 `api/openapi.yaml`（后续里程碑继续冻结各自契约）。
 
 ## M3 已提供（本地提交，未推送）
 
 - 证据：8 类证据（发生频率佐证、样本/访谈/试用意愿、工作流数据、付费意愿声明、替代方案不满、其他），按 `private`/`workspace`/`public` 授权范围可见；参与型意愿按（需求, 用户, 类型）去重；手动人工核验（通过/驳回/重置）及审计；不启用 `actual_payment`。
 - 公开证据摘要：只展示公开授权且未被驳回的聚合计数（总证据、已核验、去重参与者、各类意愿数），不暴露证据正文、来源、身份或外键。
-- 受控状态流转：`submit → triage → validating → validated` 等逐步推进，含 `needs_info`/`not_now`/`archived`/恢复规则；服务端策略校验、同事务状态历史与审计；`brief_draft`/`build_ready` 等 M4 目标统一拒绝，不开放任意 `status` PATCH。
+- 受控状态流转：`submit → triage → validating → validated` 等逐步推进，含 `needs_info`/`not_now`/`archived`/恢复规则；服务端策略校验、同事务状态历史与审计；M3 当时对 `brief_draft`/`build_ready` 等 M4 目标统一拒绝（M4 起已接通），不开放任意 `status` PATCH。
 - 准入检查（ReadinessPolicy `m3-v1`）与五维机会评估（问题强度、证据质量、方案空白、MVP 可行性、可持续性）：每维保存评级、理由与证据引用，版本追加，不合成单一黑盒分数，付费意愿仅作声明。
 - 平台审核队列 `/moderation`：仅平台审核员可见，只处理公开需求；详情页复用证据核验与治理面板，仅能看到 public 范围证据与公开内容。
 - 需求详情页新增「推进状态与机会评估」面板；平台审核员角色通过 `pnpm moderator:grant <email>` 授予（数据库标记 `is_platform_moderator`）。
-- 席位边界：BuildUpdate 进度更新、交付与交付审核、试用反馈（`adopted`）、通知真实投递、支付与 AI 仍未实现，按 M5–M6 继续推进。
+- 席位边界：M3 时点尚未实现 BuildUpdate 进度更新、交付与交付审核、试用反馈（`adopted`）、通知与支付/AI；这些能力已在 M5 部分实现（见下），支付与 AI 仍未实现。
 
 ## M4 已提供（本地提交，未推送）
 
 - **Brief（每个 Wish 一个，多版本）**：经理（个人创建者；工作区 Owner/Admin 或仍为成员的创建者）在需求管理页填写 Brief 草稿；每次保存追加不可变的 `brief_versions` 行（上限 50 版本）。首次保存时若需求为 `validated`，同事务自动推进到 `brief_draft`。确认（`POST /brief/confirm`）要求问题与背景、目标用户、目标、MVP 范围、非目标、用户场景、功能需求、Given/When/Then 验收标准、风险全部完整；发布（`POST /brief/publish`）要求当前版本已确认、需求公开且未归档并处于 `brief_draft`。修改已确认/已发布内容会生成新版本并重置为草稿、清空确认（需重新确认）；需求进入 `build_ready` 后锁定 Brief（不能改、不能撤回）。`GET /brief/export` 导出 Markdown（仅 `publicRef`、版本、内容与证据摘要，不含邮箱/内部 ID）。
-- **受控状态机与准入 `m4-v1`**：接通 `validated → brief_draft → build_ready`（不可跳级），`brief_draft → validated/archived`、`build_ready → archived`、`building → archived`；`building` 只由接受申请触发，`shipped`/`adopted` 留给 M5。`ReadinessPolicy` 升至 `m4-v1`：`mvp_scope_missing`/`acceptance_criteria_missing` 由当前 Brief 版本计算，`brief_not_confirmed_public`（硬前提）由“Brief 已发布+公开+当前版本已确认+需求公开未归档”满足；平台 Moderator 带理由例外只能豁免可豁免项并记录 `exceptionApproved`/`policyVersion`，阻塞时写审计不改状态。
+- **受控状态机与准入 `m4-v1`**：接通 `validated → brief_draft → build_ready`（不可跳级），`brief_draft → validated/archived`、`build_ready → archived`、`building → archived`；`building` 只由接受申请触发（M5 起追加 `building ↔ shipped` 聚合与 `shipped → adopted`，见下）。`ReadinessPolicy` 升至 `m4-v1`：`mvp_scope_missing`/`acceptance_criteria_missing` 由当前 Brief 版本计算，`brief_not_confirmed_public`（硬前提）由“Brief 已发布+公开+当前版本已确认+需求公开未归档”满足；平台 Moderator 带理由例外只能豁免可豁免项并记录 `exceptionApproved`/`policyVersion`，阻塞时写审计不改状态。
 - **公开建造机会**：`GET /api/v1/public/build-opportunities`（匿名；`q` 转义 ILIKE 搜索 Brief 标题/问题与需求标题/问题，`category`、分页，严格查询参数）与 `GET /api/v1/public/build-opportunities/{briefId}`（匿名；不满足条件或非法 ID 一律 404 `OPPORTUNITY_NOT_FOUND`）。统一条件：需求 `public` + 未归档 + `build_ready` + 有效公开同意，且 Brief `published` + `public` + 当前版本已确认。公开 DTO 使用精确白名单：摘要 10 字段、详情 18 字段（含实时公开证据摘要），不含 owner/工作区/邮箱或证据正文。页面 `/build-opportunities` 与 `/build-opportunities/[briefId]`；已发布公开 Brief 的需求公开页提供机会入口。
 - **承接申请与 BuildProject**：登录的非所有者可申请（方案 30–5000、预计周期、最多 5 个 http/https 作品链接）；机会不可申请 409 `OPPORTUNITY_NOT_OPEN`，重复申请 409 `APPLICATION_DUPLICATE`，申请始终 `pending` 且不创建项目、不改变需求状态。仅需求经理可查看申请列表并接受/拒绝（拒绝必填原因 2–2000）；接受在同一事务内把申请置为 `accepted`、创建 `in_progress` 建造项目（含首条项目状态历史）、把 `build_ready` 需求推进到 `building` 并写需求历史与审计；同一 Brief 可接受多个申请形成独立项目。`GET /build-projects`（本人作为 builder）与 `GET /build-projects/{projectId}`（builder 或需求经理，其余 404）。页面 `/builds`（我的申请与项目）与需求管理页 Brief 面板中的申请审批。
 - **权限边界**：Brief 读写、确认、发布、撤回、导出与申请审批仅限需求经理；平台 Moderator 不获得 Brief/申请管理权（对公开未归档需求返回 403 `WISH_ACTION_FORBIDDEN`，其余不可见场景 404）；申请列表不暴露申请人邮箱；公开机会不返回内部用户 ID。
 - **契约与文档**：`api/openapi.yaml` 升至 `version: 1.3.0`，冻结 M4 新路径与 `Brief`/`BriefContent`/`PublicOpportunitySummary`/`PublicOpportunityDetail`/`BuildApplication`/`BuildProject` 等 schema（`additionalProperties: false`）；`db/schema.sql` 与迁移 `20261231010000_m4_brief_build` 对齐；新增 `docs/adr/0006-m4-brief-and-build-opportunities.md` 与 `docs/m4-implementation-plan.md`。
-- **边界**：不包含 BuildUpdate、Delivery/交付审核、试用反馈/`adopted`、通知与邮件 outbox、Shipped 页面、AI Brief 生成、Brief 附件上传、申请撤回接口与平台 Brief 审核后台。
+- **边界**：M4 时点不包含 BuildUpdate、Delivery/交付审核、试用反馈/`adopted`、通知与邮件 outbox、Shipped 页面、AI Brief 生成、Brief 附件上传、申请撤回接口与平台 Brief 审核后台（交付/反馈/采用/Shipped/站内通知已在 M5 提供，见下）。
+
+## M5 已提供（本地提交，未推送）
+
+- **进度更新与交付**：Builder 在 `/builds/[projectId]` 提交进度更新（`GET/POST /api/v1/build-projects/{projectId}/updates`，仅 `in_progress|submitted` 且需求未归档）与交付物（`POST .../deliveries`，仅 `in_progress`、需求 `building`、Brief 当前版本已确认）。交付必须至少有一个 http/https（≤500、无凭据）的 demo 或 release 地址，并提供完成说明（20–5000）、已知限制（2–3000）、运行说明（2–5000）与逐项验收结果（恰好覆盖当前 Brief 版本全部验收标准，失败项需说明）；服务端快照 Given/When/Then，不信任客户端历史。提交后项目转 `submitted`，当没有其他进行中项目时需求聚合为 `shipped`，写项目历史、审计并通知需求经理。
+- **交付审核**：仅需求经理可 `POST /api/v1/deliveries/{deliveryId}/review`（`accept` 或 `request_changes`，要求修改必须填写 10–3000 字说明）；只能审核项目最新交付。`accept` 让交付与项目 `accepted`，需求保持 `shipped`——**接受交付不等于 `adopted`**；`request_changes` 让交付 `changes_requested`、项目回 `in_progress`，需求按聚合规则回到 `building`。两者都写项目历史、审计并通知 Builder。
+- **测试者授权**：Wish 级 `wish_tester_authorizations`，原始需求者默认具备测试者资格（不建行）；需求经理在需求管理页的测试者面板从 `trial_opt_in` 证据参与者中授权/软撤回（`GET/POST /api/v1/wishes/{wishId}/testers`、`POST .../{testerId}/revoke`）；仅在 `build_ready|building|shipped|adopted` 且未归档时可授权，撤回不追溯已提交反馈。
+- **试用反馈与撤回**：原始需求者或有效授权测试者可在 `/feedback/[deliveryId]` 提交反馈（`GET/POST /api/v1/deliveries/{deliveryId}/feedback`）：是否试用、是否解决核心问题、持续使用意愿与说明；`testerBasis`/授权引用由服务端固化，`solved && !tried` 被拒绝；同一交付同一提交者仅一条有效反馈；未试用或未解决都不算正向；提交者可通过 `POST /api/v1/adoption-feedback/{feedbackId}/withdraw` 软撤回（已撤回保留历史）。
+- **采用 `adopted` 与自动回退**：`AdoptionPolicy m5-v1` 要求至少一条有效正向反馈（已试用且解决核心问题，来自原始需求者或提交时有效授权的测试者，且所在交付为所属项目最新交付、状态 `submitted|accepted`）。仅需求经理可经 `POST /api/v1/wishes/{wishId}/transition` 从 `shipped` 转 `adopted`（不满足返回 409 `ADOPTION_NOT_READY`）；成功写入 `wish_status_history.metadata`（`policyVersion`、`adoptedByFeedbackIds`、`positiveTesterCount`）、审计 `trigger: "adoption_verified"` 并通知 Builder 与正向反馈测试者。撤回最后一条有效正向反馈时，已采用的需求在同事务内自动回退为 `shipped`（系统历史/审计 actor 为空）。
+- **公开 Shipped 案例**：`/shipped` 与 `/shipped/[slug]`（匿名 `GET /api/v1/public/shipped` 与 `/{slug}`）；仅 `adopted + public + 未归档 + 公开同意` 的需求出现；列表按最近采用时间倒序分页，详情展示交付摘要/已知限制/链接与正向反馈/试用反馈计数，不含邮箱、反馈正文或内部用户 ID；不满足或不存在统一 404 `SHIPPED_CASE_NOT_FOUND`。
+- **站内通知**：`GET /api/v1/notifications`（`{items, unreadCount}`）与 `POST /api/v1/notifications/{notificationId}/read`；事件含交付提交/接受/要求修改、反馈提交、被采用、被授权测试者；`/notifications` 页面与导航未读数；仅数据库内通知，无邮件 outbox。
+- **契约与文档**：`api/openapi.yaml` 升至 `version: 1.4.0`，M5 全部路径与显式 DTO schema 冻结（无遗留 `UNIMPLEMENTED` 草案）；`db/schema.sql` 同步 M5 表/约束/部分唯一索引与 `wish_status_history.metadata`；新增 `docs/adr/0007-m5-delivery-feedback-and-adoption.md` 与 `docs/m5-implementation-plan.md`。
+- **边界**：不包含 M6 的邮件 outbox、全路径限流/幂等加固、SEO/可访问性收尾与上线前合规（C-14）；不包含支付、AI（P1）与数据导出/删除 SLA；承接申请撤回与 Brief 版本压缩仍无接口。
 
 ## 贡献与安全
 
-- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到精确字段白名单（Wish 12/18 字段、机会 10/18 字段），私有详情/列表页设置 `noindex, nofollow`。
+- 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到精确字段白名单（Wish 12/18 字段、机会 10/18 字段、Shipped 8/12 字段、ShippedDelivery 7 字段），私有详情/列表页设置 `noindex, nofollow`。
 - 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字；`.env`、`.tmp`、生成的 Prisma Client、`.next` 与测试报告均被忽略。
 - 每个里程碑完成时运行质量检查并更新 [实施状态](docs/IMPLEMENTATION_STATUS.md)；未通过的检查不能标为完成。

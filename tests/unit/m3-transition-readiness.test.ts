@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  M4_TRANSITION_GRAPH,
-  assertM4TransitionAllowed,
+  M5_MANUAL_TRANSITION_GRAPH,
+  M5_SYSTEM_ONLY_TRANSITIONS,
+  assertM5TransitionAllowed,
   canRestoreArchivedWish,
-  isM4TransitionAllowed,
+  isM5TransitionAllowed,
   isTransitionReasonRequired,
 } from "@/modules/wish/application/transition-policy";
 import {
@@ -16,7 +17,7 @@ import {
 } from "@/modules/wish/application/readiness-policy";
 import type { WishStatus } from "@/modules/wish/constants";
 
-// 2026-12-31 M4: pure transition graph, restore matrix and ReadinessPolicy m4-v1 tests.
+// 2026-12-31 M5: pure transition graph (manual edges), restore matrix and ReadinessPolicy m4-v1 tests.
 
 function confirmedPublicBrief(
   overrides: Partial<ReadinessBriefFact> = {},
@@ -63,8 +64,8 @@ const STRONG_EVIDENCE = [
   },
 ] as const;
 
-describe("M4 transition policy (PRD §6.1, ADR-0006 §2)", () => {
-  it("allows exactly the documented M4 graph and nothing else", () => {
+describe("M5 transition policy (PRD §6.1, ADR-0007 §3.4)", () => {
+  it("allows exactly the documented M5 manual graph and nothing else", () => {
     const expected: Record<WishStatus, readonly WishStatus[]> = {
       draft: [],
       submitted: ["triage", "archived"],
@@ -75,22 +76,38 @@ describe("M4 transition policy (PRD §6.1, ADR-0006 §2)", () => {
       brief_draft: ["validated", "build_ready", "archived"],
       build_ready: ["archived"],
       building: ["archived"],
-      shipped: [],
-      adopted: [],
+      shipped: ["adopted", "archived"],
+      adopted: ["archived"],
       not_now: ["triage", "archived"],
       archived: ["triage"],
     };
-    expect(M4_TRANSITION_GRAPH).toEqual(expected);
+    expect(M5_MANUAL_TRANSITION_GRAPH).toEqual(expected);
 
     for (const from of Object.keys(expected) as WishStatus[]) {
       for (const to of expected[from]) {
-        expect(isM4TransitionAllowed(from, to)).toBe(true);
-        expect(() => assertM4TransitionAllowed(from, to)).not.toThrow();
+        expect(isM5TransitionAllowed(from, to)).toBe(true);
+        expect(() => assertM5TransitionAllowed(from, to)).not.toThrow();
       }
     }
   });
 
-  it("rejects skip-level, implicit rollback and M5 targets with 409 WISH_STATE_CONFLICT", () => {
+  it("keeps system-triggered edges out of the manual graph", () => {
+    expect(M5_SYSTEM_ONLY_TRANSITIONS).toEqual([
+      { from: "build_ready", to: "building", trigger: "application_accepted" },
+      { from: "building", to: "shipped", trigger: "delivery_submitted" },
+      {
+        from: "shipped",
+        to: "building",
+        trigger: "delivery_changes_requested",
+      },
+      { from: "adopted", to: "shipped", trigger: "feedback_withdrawn" },
+    ]);
+    for (const edge of M5_SYSTEM_ONLY_TRANSITIONS) {
+      expect(isM5TransitionAllowed(edge.from, edge.to)).toBe(false);
+    }
+  });
+
+  it("rejects skip-level, implicit rollback and system-only targets with 409 WISH_STATE_CONFLICT", () => {
     const forbiddenPairs: Array<[WishStatus, WishStatus]> = [
       ["submitted", "validating"],
       ["submitted", "validated"],
@@ -108,14 +125,15 @@ describe("M4 transition policy (PRD §6.1, ADR-0006 §2)", () => {
       ["validated", "shipped"],
       ["validated", "adopted"],
       ["building", "shipped"],
-      ["shipped", "adopted"],
+      ["shipped", "building"],
+      ["adopted", "shipped"],
       ["draft", "submitted"],
     ];
     for (const [from, to] of forbiddenPairs) {
-      expect(isM4TransitionAllowed(from, to)).toBe(false);
+      expect(isM5TransitionAllowed(from, to)).toBe(false);
       try {
-        assertM4TransitionAllowed(from, to);
-        throw new Error("Expected assertM4TransitionAllowed to throw");
+        assertM5TransitionAllowed(from, to);
+        throw new Error("Expected assertM5TransitionAllowed to throw");
       } catch (error) {
         expect(error).toMatchObject({
           status: 409,
@@ -124,22 +142,32 @@ describe("M4 transition policy (PRD §6.1, ADR-0006 §2)", () => {
       }
     }
 
-    for (const target of ["shipped", "adopted"] as const) {
-      try {
-        assertM4TransitionAllowed("building", target);
-        throw new Error("unreachable");
-      } catch (error) {
-        expect((error as Error).message).toContain("M5");
-      }
+    try {
+      assertM5TransitionAllowed("building", "adopted");
+      throw new Error("unreachable");
+    } catch (error) {
+      expect((error as Error).message).toContain("只有「已交付」");
     }
     try {
-      assertM4TransitionAllowed("build_ready", "building");
+      assertM5TransitionAllowed("building", "shipped");
+      throw new Error("unreachable");
+    } catch (error) {
+      expect((error as Error).message).toContain("提交交付");
+    }
+    try {
+      assertM5TransitionAllowed("shipped", "building");
+      throw new Error("unreachable");
+    } catch (error) {
+      expect((error as Error).message).toContain("自动回退");
+    }
+    try {
+      assertM5TransitionAllowed("build_ready", "building");
       throw new Error("unreachable");
     } catch (error) {
       expect((error as Error).message).toContain("接受承接申请");
     }
     try {
-      assertM4TransitionAllowed("validated", "build_ready");
+      assertM5TransitionAllowed("validated", "build_ready");
       throw new Error("unreachable");
     } catch (error) {
       expect((error as Error).message).toContain("Brief 起草中");

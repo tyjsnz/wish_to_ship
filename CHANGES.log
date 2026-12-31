@@ -163,3 +163,43 @@
   - OpenAPI：js-yaml 解析成功，37 个路径键、57 个 schema、72 处 $ref 全部可解析；docker compose config --quiet 通过
   - 未验证：Docker 容器运行时（daemon 不可用）、真实 Resend 投递、GitHub Actions（M2/M3/M4 均只本地提交未 push）
   - 仅本地 Conventional Commit，未执行 git push
+
+[2026-12-31] M5：交付、试用反馈、采用与公开 Shipped 案例
+修改的部分:
+  - docs/adr/0007-m5-delivery-feedback-and-adoption.md、docs/m5-implementation-plan.md: 新建 M5 裁决 ADR（已接受，关闭 C-09/C-10 与 C-12 的 M5 部分）与实施计划
+  - prisma/schema.prisma、prisma/migrations/20261231020000_m5_delivery_feedback/migration.sql、20261231020001_m5_delivery_review_note_fix/migration.sql: 新增 wish_status_history.metadata、WishTesterAuthorization、BuildUpdate、Delivery、AdoptionFeedback、Notification 模型与迁移（CHECK/部分唯一索引/FK），并修正 deliveries_review_note_check 允许新提交行
+  - modules/audit/audit.ts: AuditEntityType 增加 wish_tester_authorization/delivery/adoption_feedback
+  - modules/build/: 扩展 constants/errors/validation/dto，新增 application/delivery-service（进度更新、交付提交与审核、工作台视图、交付列表）
+  - modules/feedback/: 新建 constants/errors/validation/dto 与 application/tester-service、feedback-service、adoption-policy、shipped-service（测试者授权/撤回、试用反馈/撤回与自动回退、AdoptionPolicy m5-v1、公开 Shipped 查询）
+  - modules/notification/service.ts: 站内通知写入/列表/已读
+  - modules/wish/application/transition-policy.ts、state-mapping.ts、wish-transition-service.ts: M5 手动图与系统边、项目→需求聚合映射、shipped→adopted 经理转换（AdoptionPolicy 校验、history metadata、审计、通知）、公开 Wish 非经理转换 403 修正
+  - app/api/v1/: 新增 build-projects/[projectId]/updates、build-projects/[projectId]/deliveries、deliveries/[deliveryId]/review、deliveries/[deliveryId]/feedback、adoption-feedback/[feedbackId]/withdraw、wishes/[wishId]/testers 与 [testerId]/revoke、public/shipped 与 [slug]、notifications 与 [notificationId]/read 路由
+  - app/builds/[projectId]/page.tsx、app/feedback/[deliveryId]/page.tsx、app/notifications/page.tsx、app/shipped/page.tsx、app/shipped/[slug]/page.tsx: 新增项目工作台、试用反馈、站内通知、公开已采用案例列表与详情
+  - components/build/project-workbench.tsx、components/feedback/tester-authorization-panel.tsx、delivery-feedback-panel.tsx、components/notifications/notification-list.tsx: 新增项目工作台、测试者授权、试用反馈与通知列表组件
+  - app/builds/page.tsx、app/wishes/edit/[wishId]/page.tsx、app/moderation/wishes/[wishId]/page.tsx、components/layout/site-header.tsx、workspace-shell.tsx、public-placeholder.tsx: 接入项目工作台与测试者面板、M5 导航（通知/已交付案例）与文案、M5 转换图
+  - api/openapi.yaml: 版本升至 1.4.0，删除 M5 草案标记，冻结 updates/deliveries/review/feedback/withdraw/testers/revoke/public shipped/notifications 路径与全部显式 DTO schema，更新 transition 说明为 M5 手动图与 AdoptionPolicy；db/schema.sql 同步 M5 表/约束/部分唯一索引与 metadata 列
+  - tests/unit/m5-delivery-feedback.test.ts、m3-transition-readiness.test.ts: 新增 M5 校验/聚合/DTO 键集合单测，重写 M3 单测为 M5 手动图与系统边断言
+  - tests/integration/m5-delivery-feedback.test.ts、m4-brief-opportunities.test.ts、tests/support/integration-fixtures.ts: 新增 M5 全链路/多项目聚合/授权守卫集成测试，清理顺序与计数作用域修正
+  - tests/e2e/m5-delivery-feedback.spec.ts、m4-brief-opportunities.spec.ts、public-shell.spec.ts: 新增三身份主链路 E2E，补 M5 表清理并更新徽标断言
+  - AGENTS.md、HANDOFF.md、README.md、docs/IMPLEMENTATION_STATUS.md、docs/IMPLEMENTATION_PLAN.md: 同步 M5 检查点、代码地图、M6 下一步与验证记录
+
+完成的内容:
+  - 进度更新（仅 builder、项目 in_progress|submitted 且需求未归档）、交付提交（必填 demo/release ≥1 + 说明/已知限制/运行说明/逐项验收、服务端快照 Given/When/Then）与经理审核（accept/request_changes，仅最新交付，accept 不触发 adopted）
+  - building ↔ shipped 项目聚合映射与 M5 手动转换图（shipped→adopted|archived、adopted→archived），系统边禁止手动调用
+  - Wish 级测试者授权/软撤回（owner 隐式资格、候选来自 trial_opt_in 证据、审计与通知）
+  - 试用反馈（owner/授权测试者，tester_basis 服务端固化，同交付同人仅一条有效，撤回软标记并重评估）与 AdoptionPolicy m5-v1（adopted 仅经理经 /transition，不满足 409 ADOPTION_NOT_READY；撤回最后有效正向反馈自动回退 shipped，系统历史/审计 actor 为 null）
+  - 公开 Shipped 列表/详情（仅 adopted+public+未归档+公开同意，显式 DTO 白名单不含邮箱/反馈正文/内部 ID）与站内通知（列表/未读数/已读）
+  - 页面闭环：/builds/[projectId] 工作台、/feedback/[deliveryId]、/wishes/edit/[wishId] 测试者面板、/shipped 与 /shipped/[slug]、/notifications、SiteHeader 未读徽标
+  - 未提前实现 M6（邮件 outbox、全路径限流/幂等加固、SEO/可访问性收尾、C-14 合规）、支付、AI；未改 LICENSE
+
+验证方式:
+  - 格式化/静态检查：prettier --check . 通过；eslint . --max-warnings=0（0 warning）；tsc --noEmit（0 错误）
+  - 单元：vitest run tests/unit 通过，16 个文件 111 个测试（新增 m5-delivery-feedback；m3-transition-readiness 按 M5 重写）
+  - 真实 PostgreSQL 17.12 集成：vitest run tests/integration 通过，13 个文件 58 个测试（新增 m5-delivery-feedback 3 个长用例；M4 计数改为按 briefId 作用域）
+  - 生产构建：next build exit 0；路由含 /builds/[projectId]、/feedback/[deliveryId]、/notifications、/shipped、/shipped/[slug] 与全部 M5 API
+  - E2E：E2E_PORT=3100 pnpm test:e2e --trace=off --workers=4，15 个 Chromium 用例全部通过（20.7s）；含新增 m5-delivery-feedback 三身份主链路用例
+  - Fresh 库：临时库 wishship_m5_fresh_tv7o0mui 应用 M0→M5 共 7 条迁移，seed 连续两次幂等；业务表与 M5 表均为 0 行、wish_categories=10；验证 metadata 列、2 条部分唯一索引与 submitted 交付插入（后 ROLLBACK）；临时库已 DROP
+  - 主库残留：M5 五张表（wish_tester_authorizations/build_updates/deliveries/adoption_feedback/notifications）与其他业务表均为 0 行；app_users=1 为真实账户 tyjsnz@gmail.com；audit_logs=7 为 2026-12-30 早期手工残留，本轮未新增
+  - OpenAPI：PyYAML 解析成功，version 1.4.0，44 个路径、74 个 schema、56 个唯一 operationId、89 处 $ref 全部可解析；无 UNIMPLEMENTED 草案；M5 schema 均为 additionalProperties: false 且字段数/必填一致
+  - 未验证：Docker 容器运行时（daemon 不可用，仅 docker compose config --quiet 通过）、真实 Resend 投递、GitHub Actions（M2–M5 均只本地提交未 push）
+  - 仅本地 Conventional Commit，未执行 git push

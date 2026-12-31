@@ -65,7 +65,7 @@ export default async function BuildsPage() {
         </div>
 
         <Notice tone="info" className="mt-6">
-          建造进度更新、交付物提交与试用反馈将在后续里程碑（M5）开放；当前项目状态仅显示「进行中」。
+          进入项目工作台可提交进度更新与交付物、审核交付并查看试用反馈。交付被接受不等于需求已采用：需要原始需求者或授权测试者提交有效正向反馈后，由需求负责人将需求转为「已采用」。
         </Notice>
 
         <section aria-label="我的承接申请" className="mt-8">
@@ -140,6 +140,13 @@ export default async function BuildsPage() {
                         >
                           查看建造机会
                         </Link>
+                      ) : application.projectId ? (
+                        <Link
+                          href={`/builds/${application.projectId}`}
+                          className="text-sm font-semibold text-green hover:underline"
+                        >
+                          进入项目工作台
+                        </Link>
                       ) : null}
                       <Link
                         href={`/wishes/${application.wishSlug}`}
@@ -209,12 +216,20 @@ export default async function BuildsPage() {
                       建造者：{project.builderDisplayName} · 创建于{" "}
                       {formatDateTime(project.createdAt)}
                     </p>
-                    <Link
-                      href={`/wishes/${project.wishSlug}`}
-                      className="mt-4 inline-flex text-sm font-semibold text-green hover:underline"
-                    >
-                      查看公开需求
-                    </Link>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <Link
+                        href={`/builds/${project.id}`}
+                        className="inline-flex text-sm font-semibold text-green hover:underline"
+                      >
+                        进入项目工作台
+                      </Link>
+                      <Link
+                        href={`/wishes/${project.wishSlug}`}
+                        className="inline-flex text-sm font-semibold text-green hover:underline"
+                      >
+                        查看公开需求
+                      </Link>
+                    </div>
                   </article>
                 );
               })}

@@ -1,30 +1,38 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.3.0
+  version: 1.4.0
   description: |-
     API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
 
-    Implementation status (M4 checkpoint, 2026-12-31):
+    Implementation status (M5 checkpoint, 2026-12-31):
     - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, the M2
       Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
       `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), the M3 paths
       (`/wishes/{wishId}/evidence`, `/wishes/{wishId}/evidence/{evidenceId}/verification`,
       `/wishes/{wishId}/transition`, `/wishes/{wishId}/readiness`,
-      `/wishes/{wishId}/assessment`, `/wishes/{wishId}/history`, `/moderation/wishes`), and the
+      `/wishes/{wishId}/assessment`, `/wishes/{wishId}/history`, `/moderation/wishes`), the
       M4 paths (`/wishes/{wishId}/brief`, `.../brief/confirm|publish|unpublish|export`,
       `/briefs/{briefId}/applications`, `/briefs/{briefId}/applications/{applicationId}/decision`,
       `/public/build-opportunities`, `/public/build-opportunities/{briefId}`, `/build-projects`,
-      `/build-projects/{projectId}`).
+      `/build-projects/{projectId}`), and the M5 paths
+      (`/build-projects/{projectId}/updates`, `/build-projects/{projectId}/deliveries`,
+      `/deliveries/{deliveryId}/review`, `/deliveries/{deliveryId}/feedback`,
+      `/adoption-feedback/{feedbackId}/withdraw`, `/wishes/{wishId}/testers`,
+      `/wishes/{wishId}/testers/{testerId}/revoke`, `/public/shipped`, `/public/shipped/{slug}`,
+      `/notifications`, `/notifications/{notificationId}/read`).
     - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
-    - Only `/build-projects/{projectId}/updates`, `/build-projects/{projectId}/deliveries`,
-      `/deliveries/{deliveryId}/feedback` and `/deliveries/{deliveryId}/review` remain
-      UNIMPLEMENTED future drafts (M5–M6) and are not served by the current application.
-    - `build_ready` now evaluates ReadinessPolicy `m4-v1`: a confirmed, public current Brief of a
+    - No UNIMPLEMENTED draft paths remain in M5.
+    - `build_ready` evaluates ReadinessPolicy `m4-v1`: a confirmed, public current Brief of a
       public non-archived Wish satisfies the hard precondition `brief_not_confirmed_public`; a
       Moderator exception may waive only waivable gaps (never the hard preconditions).
-    - `building` is entered only by accepting a build application, never via `/transition`.
+    - `building` is entered only by accepting a build application, never via `/transition`;
+      `shipped` is computed from project deliveries; `adopted` is entered only by a manager
+      transition that satisfies AdoptionPolicy `m5-v1` with valid positive tester feedback.
+    - Accepting a delivery never marks a Wish `adopted`, and withdrawing the last valid positive
+      feedback on an `adopted` Wish reverts it to `shipped` automatically (system history/audit,
+      actor null).
     - Errors always use `ApiError` (`error.code`, `error.message`, `error.requestId`) and
       never include stack traces, SQL, or private Wish content. Unauthenticated requests to
       protected endpoints return 401; resources the actor cannot see return an indistinguishable 404.
@@ -43,6 +51,10 @@ tags:
   - name: Build Opportunities
   - name: Builder
   - name: Deliveries
+  - name: Testers
+  - name: Feedback
+  - name: Notifications
+  - name: Shipped Cases
   - name: Workspaces
 paths:
   /public/wish-categories:
@@ -474,35 +486,52 @@ paths:
     post:
       tags: [Wishes]
       operationId: transitionWish
-      summary: Execute a controlled M4 state transition or triage action (implemented in M3/M4)
+      summary: Execute a controlled M5 state transition or triage action (implemented in M3–M5)
       description: |
-        Strict body; PATCH `status` remains rejected with 400 `VALIDATION_ERROR`. Allowed M4 graph:
+        Strict body; PATCH `status` remains rejected with 400 `VALIDATION_ERROR`.
+        Manual transition graph (M5):
         `submitted -> triage | archived`, `triage -> validating | needs_info | not_now | archived`,
         `needs_info -> triage | validating | archived`, `validating -> validated | not_now | needs_info | archived`,
         `validated -> brief_draft | archived`, `brief_draft -> validated | build_ready | archived`,
-        `build_ready -> archived`, `building -> archived`, `not_now -> triage | archived`, `archived -> triage` (restore).
-        Any other pair (e.g. `submitted -> validating` skip, `validated -> build_ready` skip,
-        `validating -> triage` rollback, `building -> ...` other than `archived`, or M5 targets
-        `shipped`/`adopted`) returns 409 `WISH_STATE_CONFLICT`. `building` is entered only by
-        accepting a build application. `build_ready` target always evaluates `ReadinessPolicy`
-        (`m4-v1`): missing hard preconditions (including `brief_not_confirmed_public`) or missing
-        waivable conditions without a Moderator exception return 409 `BUILD_READINESS_BLOCKED`
-        with `details.missingConditions` and `details.waivableMissingConditions`; the source
-        status must be `brief_draft` (no skipping). A blocking exception request also writes the
-        `wish.build_ready_exception_blocked` audit entry.
+        `build_ready -> archived`, `building -> archived`, `shipped -> adopted | archived`,
+        `adopted -> archived`, `not_now -> triage | archived`, `archived -> triage` (restore).
+        Any other pair, including manually submitting a system-triggered edge
+        (`build_ready -> building`, `building -> shipped`, `shipped -> building`, `adopted -> shipped`),
+        returns 409 `WISH_STATE_CONFLICT`. `building` is entered only by accepting a build
+        application; `building -> shipped` is computed when a delivery leaves every project complete;
+        `shipped -> building` is computed when a delivery review requests changes; `adopted -> shipped`
+        is computed when the last valid positive adoption feedback is withdrawn.
+        `build_ready` target always evaluates `ReadinessPolicy` (`m4-v1`): missing hard preconditions
+        (including `brief_not_confirmed_public`) or missing waivable conditions without a Moderator
+        exception return 409 `BUILD_READINESS_BLOCKED` with `details.missingConditions` and
+        `details.waivableMissingConditions`; the source status must be `brief_draft` (no skipping).
+        A blocking exception request also writes the `wish.build_ready_exception_blocked` audit entry.
+        `shipped -> adopted` is allowed only for the Wish manager (platform Moderators, builders,
+        testers and ordinary members receive 403 `WISH_ACTION_FORBIDDEN`) and only when
+        `AdoptionPolicy` `m5-v1` is satisfied by at least one valid, non-withdrawn positive feedback
+        (`triedProduct = true` and `solvedCoreProblem = true`) submitted by the Wish owner or by a
+        tester authorized at submission time, on the latest delivery (`status = submitted | accepted`)
+        of a project belonging to this Wish. Otherwise it returns 409 `ADOPTION_NOT_READY` with
+        `details.policyVersion` and `details.missingRequirements`. On success the transition stores
+        `policyVersion`, `adoptedByFeedbackIds` and `positiveTesterCount` in
+        `wish_status_history.metadata`, writes `wish.transitioned` audit with
+        `trigger: "adoption_verified"`, and notifies the project builders and positive testers
+        (`wish_adopted`). Accepting a delivery never sets `adopted`.
         Reason (trim 1–500) is required for `needs_info`, `not_now`, `/transition` archive, `archived -> triage`
         restore, all pure Moderator public-governance transitions, and `exceptionApproved = true`.
         `exceptionApproved: true` requires `actor.isPlatformModerator` (otherwise 403 `WISH_ACTION_FORBIDDEN`),
         non-`build_ready` targets reject `exceptionApproved: true` with 400, and hard preconditions can
         never be waived. Successful `build_ready` transitions store `exceptionApproved` (whether the
         exception was actually used) in history and audit (`policyVersion: m4-v1`, `exceptionApproved`).
-        Non-M4-graph `archived` via `/transition` is distinct from M2 `/archive` (M2 `/archive` still only
+        Non-M5-graph `archived` via `/transition` is distinct from M2 `/archive` (M2 `/archive` still only
         allows `submitted -> archived`).
         Permissions: `canManageWish` (personal creator; workspace Owner/Admin or still-member creator) for
         non-restore transitions (others who can view get 403); restore `archived -> triage` additionally
         requires personal creator or workspace Owner/Admin (plain workspace members get 403, even if creator);
         platform Moderators may govern `visibility = 'public'` Wishes (response `wish` is `PublicWishDetail`
         when the actor is a pure public-governance Moderator without `canManageWish`, else `WishPrivateDetail`).
+        Non-moderators attempting a transition on a live public Wish they do not manage receive
+        403 `WISH_ACTION_FORBIDDEN`; on a private Wish they cannot see they receive 404 `WISH_NOT_FOUND`.
         Atomically updates `status`/`archivedAt`/optional `categoryKey` (active category), inserts
         `wish_status_history` and writes `wish.transitioned` audit in ONE transaction.
       parameters:
@@ -1110,10 +1139,43 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
 
   /build-projects/{projectId}/updates:
+    get:
+      tags: [Builder]
+      operationId: listBuildUpdates
+      summary: List progress updates for a build project (implemented in M5)
+      description: |
+        Authenticated. Visible to the project builder and the Wish manager; everyone else
+        (including invalid ids) receives 404 `PROJECT_NOT_FOUND`. Newest first. Updates have no
+        visibility field, never write audit entries and never send notifications.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Project progress updates
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BuildUpdate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Builder]
       operationId: addBuildUpdate
-      summary: Add progress update [UNIMPLEMENTED M5 draft]
+      summary: Add a progress update (implemented in M5)
+      description: |
+        Builder only. The Wish manager receives 403 `BUILD_ACTION_FORBIDDEN`; everyone else
+        receives 404 `PROJECT_NOT_FOUND`. The Wish must not be archived and the project must be
+        `in_progress` or `submitted`, otherwise 409 `DELIVERY_STATE_CONFLICT`. Strict body.
       parameters:
         - name: projectId
           in: path
@@ -1123,21 +1185,66 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [body]
-              properties:
-                statusLabel: { type: string, maxLength: 80 }
-                body: { type: string, minLength: 5, maxLength: 5000 }
-                visibility: { type: string, enum: [private, workspace, public], default: workspace }
+            schema: { $ref: '#/components/schemas/BuildUpdateCreate' }
       responses:
-        '201': { description: Progress update created }
+        '201':
+          description: Progress update created
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [update]
+                properties:
+                  update: { $ref: '#/components/schemas/BuildUpdate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /build-projects/{projectId}/deliveries:
+    get:
+      tags: [Deliveries]
+      operationId: listDeliveries
+      summary: List deliveries for a build project (implemented in M5)
+      description: |
+        Authenticated. Visible to the project builder and the Wish manager; everyone else
+        (including invalid ids) receives 404 `PROJECT_NOT_FOUND`. Newest first.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Project deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Deliveries]
       operationId: submitDelivery
-      summary: Submit build delivery [UNIMPLEMENTED M5 draft]
+      summary: Submit a build delivery (implemented in M5)
+      description: |
+        Builder only (Wish manager 403 `BUILD_ACTION_FORBIDDEN`; others 404 `PROJECT_NOT_FOUND`).
+        The project must be `in_progress`, the Wish `building` and not archived, and the current
+        Brief version confirmed, otherwise 409 `DELIVERY_STATE_CONFLICT`. Strict `DeliveryCreate`;
+        `acceptanceResults` must cover every acceptance criterion of the current Brief version
+        exactly once (400 `VALIDATION_ERROR` otherwise). The server snapshots Given/When/Then into
+        each `DeliveryAcceptanceResult`. On success the project becomes `submitted`, the Wish
+        aggregate becomes `shipped` when no project is still `in_progress`, project history is
+        appended, `delivery.submitted` is audited, and `delivery_submitted` notifications are sent
+        to the Wish manager(s).
       parameters:
         - name: projectId
           in: path
@@ -1153,13 +1260,35 @@ paths:
           description: Delivery submitted
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Delivery' }
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery, project]
+                properties:
+                  delivery: { $ref: '#/components/schemas/Delivery' }
+                  project: { $ref: '#/components/schemas/BuildProject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-  /deliveries/{deliveryId}/feedback:
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{deliveryId}/review:
     post:
       tags: [Deliveries]
-      operationId: submitAdoptionFeedback
-      summary: Submit authorized trial feedback [UNIMPLEMENTED M5 draft]
+      operationId: reviewDelivery
+      summary: Accept a delivery or request changes (implemented in M5)
+      description: |
+        Wish manager only. The builder receives 403 `BUILD_ACTION_FORBIDDEN`; a platform Moderator
+        on a live public Wish receives 403 `BUILD_ACTION_FORBIDDEN`; invisible or invalid deliveries
+        receive 404 `DELIVERY_NOT_FOUND`. Only the latest delivery of the project can be reviewed
+        and both delivery and project must be `submitted`, otherwise 409 `DELIVERY_STATE_CONFLICT`.
+        Strict `DeliveryReviewInput`: `request_changes` requires `reviewNote` of 10–3000 characters;
+        `accept` allows an optional note up to 3000 characters.
+        `accept` sets the delivery to `accepted` and the project to `accepted` (the Wish stays
+        `shipped`; adoption is a separate manager transition). `request_changes` sets the delivery to
+        `changes_requested`, the project back to `in_progress`, and an aggregate `shipped` Wish back
+        to `building`. Both append project history, audit `delivery.reviewed`, and notify the
+        builder (`delivery_accepted` or `delivery_changes_requested`).
       parameters:
         - name: deliveryId
           in: path
@@ -1169,18 +1298,348 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [triedProduct, solvedCoreProblem, continuedUseIntent]
-              properties:
-                triedProduct: { type: boolean }
-                solvedCoreProblem: { type: boolean }
-                continuedUseIntent: { type: string, enum: [yes, maybe, no, not_applicable] }
-                feedback: { type: string, maxLength: 5000 }
-                visibility: { type: string, enum: [private, workspace, public], default: private }
+            schema: { $ref: '#/components/schemas/DeliveryReviewInput' }
       responses:
-        '201': { description: Feedback saved }
+        '200':
+          description: Review recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery, project]
+                properties:
+                  delivery: { $ref: '#/components/schemas/Delivery' }
+                  project: { $ref: '#/components/schemas/BuildProject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{deliveryId}/feedback:
+    get:
+      tags: [Feedback]
+      operationId: listDeliveryFeedback
+      summary: List trial feedback for a delivery (implemented in M5)
+      description: |
+        Wish managers read every record (including withdrawn); a submitter reads only their own
+        records; the builder and other visible but unauthorized users receive 403
+        `BUILD_ACTION_FORBIDDEN`; invisible or invalid deliveries receive 404 `DELIVERY_NOT_FOUND`.
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Feedback records
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdoptionFeedback' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Feedback]
+      operationId: submitAdoptionFeedback
+      summary: Submit trial feedback for a delivery (implemented in M5)
+      description: |
+        Allowed only for the Wish owner (implicit tester, `testerBasis = wish_owner`, no
+        authorization id) or a tester with an active authorization (`authorized_tester`); the
+        builder or a non-owner without authorization receives 403 `BUILD_ACTION_FORBIDDEN`;
+        invisible or invalid deliveries receive 404 `DELIVERY_NOT_FOUND`. The Wish must not be
+        archived, the delivery must be the project's latest delivery and its status must be
+        `submitted` or `accepted`, otherwise 409 `DELIVERY_STATE_CONFLICT`. A submitter may have at
+        most one active feedback per delivery; duplicates return 409 `FEEDBACK_DUPLICATE`.
+        Strict `FeedbackCreate`; the server derives `testerBasis` and `testerAuthorizationId`
+        (never client-supplied), audits `adoption_feedback.submitted` and notifies Wish managers
+        (`feedback_submitted`, excluding the actor).
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackCreate' }
+      responses:
+        '201':
+          description: Feedback submitted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [feedback]
+                properties:
+                  feedback: { $ref: '#/components/schemas/AdoptionFeedback' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /adoption-feedback/{feedbackId}/withdraw:
+    post:
+      tags: [Feedback]
+      operationId: withdrawAdoptionFeedback
+      summary: Withdraw own trial feedback (implemented in M5)
+      description: |
+        Submitter only. A manager or public Moderator who is not the submitter receives 403
+        `BUILD_ACTION_FORBIDDEN`; invisible or unknown records receive 404 `FEEDBACK_NOT_FOUND`.
+        Withdrawing is a soft flag (`withdrawnAt`, optional `reason` up to 500 characters) and is
+        idempotent (repeating returns the already-withdrawn record). When the Wish is `adopted` the
+        server re-evaluates `AdoptionPolicy m5-v1` in the same transaction: if no valid positive
+        feedback remains, the Wish automatically reverts `adopted -> shipped` with a system history
+        row (`actorUserId = null`, metadata `trigger: "feedback_withdrawn"`) and a
+        `wish.transitioned` audit entry with a null actor (`governanceScope: "system"`). Audits
+        `adoption_feedback.withdrawn`.
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackWithdrawInput' }
+      responses:
+        '200':
+          description: Feedback withdrawn (or already withdrawn)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [feedback, wish]
+                properties:
+                  feedback: { $ref: '#/components/schemas/AdoptionFeedback' }
+                  wish:
+                    type: object
+                    additionalProperties: false
+                    required: [id, status]
+                    properties:
+                      id: { type: string, format: uuid }
+                      status: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /wishes/{wishId}/testers:
+    get:
+      tags: [Testers]
+      operationId: getWishTesterPanel
+      summary: Read the tester authorization panel (implemented in M5)
+      description: |
+        Allowed only for `canManageWish`; other visible users and non-UUID ids receive 403
+        `WISH_ACTION_FORBIDDEN`; invisible Wishes receive 404 `WISH_NOT_FOUND`. Returns the owner as an
+        implicit tester, every explicit authorization as `WishTester` (active and revoked), and
+        `trial_opt_in` evidence participants who are not yet active testers as candidates.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      responses:
+        '200':
+          description: Tester panel
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TesterPanelView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Testers]
+      operationId: authorizeWishTester
+      summary: Authorize a tester for a Wish (implemented in M5)
+      description: |
+        Wish manager only. Allowed only while the Wish is `build_ready`, `building`, `shipped` or
+        `adopted` and not archived, otherwise 409 `WISH_STATE_CONFLICT`. Strict body; `userId` must
+        be a UUID of an existing user (404 `TESTER_USER_NOT_FOUND`) other than the owner (400
+        `VALIDATION_ERROR`); a currently active authorization for the same user returns 409
+        `TESTER_ALREADY_AUTHORIZED`. `note` is optional (up to 300 characters). Writes
+        `wish.tester_authorized` audit, stores the authorization with `grantedBy`, and notifies the
+        tester (`tester_authorized`). The owner is implicitly qualified and never needs a row.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TesterGrantInput' }
+      responses:
+        '201':
+          description: Tester authorized
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [tester]
+                properties:
+                  tester: { $ref: '#/components/schemas/WishTester' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /wishes/{wishId}/testers/{testerId}/revoke:
+    post:
+      tags: [Testers]
+      operationId: revokeWishTester
+      summary: Revoke a tester authorization (implemented in M5)
+      description: |
+        Wish manager only. Soft-revokes an authorization of this Wish (`revokedAt`, `revokedBy`,
+        optional `revokeReason` from `reason` up to 500 characters). Repeating on an already-revoked
+        record is idempotent. Unknown tester ids or tester ids of another Wish return 404
+        `TESTER_NOT_FOUND`; non-UUID ids return 404 `TESTER_NOT_FOUND`. Past feedback stays valid;
+        revocation never purges data. Audits `wish.tester_revoked`.
+      parameters:
+        - $ref: '#/components/parameters/WishId'
+        - name: testerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TesterRevokeInput' }
+      responses:
+        '200':
+          description: Tester authorization revoked (or already revoked)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [tester]
+                properties:
+                  tester: { $ref: '#/components/schemas/WishTester' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /public/shipped:
+    get:
+      tags: [Shipped Cases]
+      operationId: listPublicShippedCases
+      security: []
+      summary: List public shipped cases (implemented in M5)
+      description: |
+        Anonymous. Returns only Wishes with `status = adopted`, `visibility = public`,
+        `archivedAt = null` and explicit public consent (`publicConsentAt != null`). Ordered by the
+        most recent `shipped -> adopted` history time descending, then id descending. Returns
+        `ShippedCaseSummary` only (never emails, feedback bodies or private data).
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Public shipped case page
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, limit, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ShippedCaseSummary' }
+                  page: { type: integer, minimum: 1 }
+                  limit: { type: integer, minimum: 1, maximum: 50 }
+                  total: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /public/shipped/{slug}:
+    get:
+      tags: [Shipped Cases]
+      operationId: getPublicShippedCase
+      security: []
+      summary: Read a public shipped case (implemented in M5)
+      description: |
+        Anonymous. Same eligibility as the list; non-public, non-adopted, archived or unknown slugs
+        return 404 `SHIPPED_CASE_NOT_FOUND` without distinguishing the reason. The delivery excerpt
+        comes from the latest `accepted` delivery of a project of this Wish, otherwise from the
+        latest `submitted` delivery. `positiveTesterCount` counts valid positive feedback and
+        `trialTesterCount` counts valid feedback on that delivery.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Public shipped case detail
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [shippedCase]
+                properties:
+                  shippedCase: { $ref: '#/components/schemas/ShippedCaseDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List the signed-in user's in-app notifications (implemented in M5)
+      description: |
+        Authenticated. Returns only notifications addressed to the actor, newest first, plus the
+        unread count. Notification bodies are fixed server messages and never expose private data.
+      responses:
+        '200':
+          description: Actor notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, unreadCount]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  unreadCount: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /notifications/{notificationId}/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Mark one own notification as read (implemented in M5)
+      description: |
+        Authenticated. Only notifications addressed to the actor can be marked; others (or unknown
+        ids) receive 404 `NOTIFICATION_NOT_FOUND`. Idempotent when already read.
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Notification marked read
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notification]
+                properties:
+                  notification: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /workspaces:
     get:
       tags: [Workspaces]
@@ -1426,29 +1885,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '410': { description: Invitation expired }
-  /deliveries/{deliveryId}/review:
-    post:
-      tags: [Deliveries]
-      operationId: reviewDelivery
-      summary: Accept delivery or request changes [UNIMPLEMENTED M5 draft]
-      parameters:
-        - in: path
-          name: deliveryId
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [decision]
-              properties:
-                decision: { type: string, enum: [accept, request_changes, reject] }
-                reviewNote: { type: string, maxLength: 3000 }
-      responses:
-        '200': { description: Delivery review recorded }
-        '403': { $ref: '#/components/responses/Forbidden' }
+  /workspaces/{workspaceSlug}/overview:
   /workspaces/{workspaceSlug}/overview:
     get:
       tags: [Workspaces]
@@ -2282,40 +2719,253 @@ components:
         briefId: { type: string, format: uuid }
         applicationId: { type: [string, 'null'], format: uuid }
         title: { type: string }
-        status: { type: string, enum: [open, application_pending, in_progress, submitted, accepted, rejected, withdrawn, stalled, reopened, cancelled], description: M4 creates projects in `in_progress` only. }
+        status: { type: string, enum: [open, application_pending, in_progress, submitted, accepted, rejected, withdrawn, stalled, reopened, cancelled], description: M4 creates projects in `in_progress`; M5 moves them to `submitted` on delivery submission and `accepted` on delivery acceptance. }
         builderUserId: { type: string, format: uuid }
         builderDisplayName: { type: string }
         wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
         wishSlug: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    DeliveryAcceptanceInput:
+      type: object
+      additionalProperties: false
+      required: [criterionIndex, passed]
+      properties:
+        criterionIndex: { type: integer, minimum: 0, maximum: 29 }
+        passed: { type: boolean }
+        note: { type: string, minLength: 2, maxLength: 1000 }
+    DeliveryAcceptanceResult:
+      type: object
+      additionalProperties: false
+      required: [criterionIndex, given, when, then, passed, note]
+      description: Server-snapshotted acceptance criterion result copied from the Brief version.
+      properties:
+        criterionIndex: { type: integer, minimum: 0, maximum: 29 }
+        given: { type: string }
+        when: { type: string }
+        then: { type: string }
+        passed: { type: boolean }
+        note: { type: [string, 'null'] }
     DeliveryCreate:
       type: object
-      required: [summary]
+      additionalProperties: false
+      required: [summary, knownLimitations, runInstructions, acceptanceResults]
+      description: |
+        Strict body. At least one of `demoUrl` or `releaseUrl` is required; every URL must be
+        http/https, at most 500 characters and free of credentials. `acceptanceResults` must cover
+        every criterion of the current Brief version exactly once (`criterionIndex` from 0 to
+        n-1, at most 30); a failed criterion requires a `note` of 2–1000 characters.
       properties:
-        demoUrl: { type: string, format: uri }
-        sourceUrl: { type: string, format: uri }
-        releaseUrl: { type: string, format: uri }
-        documentationUrl: { type: string, format: uri }
-        summary: { type: string, minLength: 5, maxLength: 5000 }
-        knownLimitations: { type: string, maxLength: 3000 }
-        acceptanceChecklist:
+        demoUrl: { type: string, format: uri, maxLength: 500 }
+        releaseUrl: { type: string, format: uri, maxLength: 500 }
+        sourceUrl: { type: string, format: uri, maxLength: 500 }
+        documentationUrl: { type: string, format: uri, maxLength: 500 }
+        summary: { type: string, minLength: 20, maxLength: 5000 }
+        knownLimitations: { type: string, minLength: 2, maxLength: 3000 }
+        runInstructions: { type: string, minLength: 2, maxLength: 5000 }
+        acceptanceResults:
           type: array
-          items:
-            type: object
-            required: [criterion, passed]
-            properties:
-              criterion: { type: string }
-              passed: { type: boolean }
-              note: { type: string }
+          minItems: 1
+          maxItems: 30
+          items: { $ref: '#/components/schemas/DeliveryAcceptanceInput' }
     Delivery:
-      allOf:
-        - $ref: '#/components/schemas/DeliveryCreate'
-        - type: object
+      type: object
+      additionalProperties: false
+      required: [id, projectId, briefVersion, demoUrl, releaseUrl, sourceUrl, documentationUrl, summary, knownLimitations, runInstructions, acceptanceResults, status, reviewNote, reviewedAt, createdAt]
+      description: Explicit 15-field delivery DTO.
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        briefVersion: { type: integer, minimum: 1 }
+        demoUrl: { type: [string, 'null'] }
+        releaseUrl: { type: [string, 'null'] }
+        sourceUrl: { type: [string, 'null'] }
+        documentationUrl: { type: [string, 'null'] }
+        summary: { type: string }
+        knownLimitations: { type: string }
+        runInstructions: { type: string }
+        acceptanceResults:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryAcceptanceResult' }
+        status: { type: string, enum: [submitted, accepted, changes_requested] }
+        reviewNote: { type: [string, 'null'] }
+        reviewedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    DeliveryReviewInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      description: |
+        Strict body. `request_changes` requires `reviewNote` of 10–3000 characters; `accept`
+        allows an optional `reviewNote` of at most 3000 characters. `reject` is not a valid decision.
+      properties:
+        decision: { type: string, enum: [accept, request_changes] }
+        reviewNote: { type: string, minLength: 1, maxLength: 3000 }
+    BuildUpdateCreate:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        statusLabel: { type: string, maxLength: 80 }
+        body: { type: string, minLength: 5, maxLength: 5000 }
+    BuildUpdate:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, authorDisplayName, statusLabel, body, createdAt]
+      description: Explicit 6-field progress update DTO (no visibility field).
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        authorDisplayName: { type: string }
+        statusLabel: { type: [string, 'null'] }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+    WishTester:
+      type: object
+      additionalProperties: false
+      required: [id, userId, displayName, status, note, grantedAt, revokedAt]
+      description: Explicit 7-field tester authorization DTO.
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        status: { type: string, enum: [active, revoked] }
+        note: { type: [string, 'null'] }
+        grantedAt: { type: string, format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+    TesterGrantInput:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+        note: { type: string, maxLength: 300 }
+    TesterRevokeInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 500 }
+    TesterCandidate:
+      type: object
+      additionalProperties: false
+      required: [userId, displayName]
+      description: A user who recorded `trial_opt_in` evidence on this Wish and is not an active tester.
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+    TesterPanelView:
+      type: object
+      additionalProperties: false
+      required: [owner, testers, candidates]
+      properties:
+        owner:
+          type: object
+          additionalProperties: false
+          required: [userId, displayName]
           properties:
-            id: { type: string, format: uuid }
-            status: { type: string, enum: [submitted, accepted, changes_requested, rejected] }
-            createdAt: { type: string, format: date-time }
+            userId: { type: string, format: uuid }
+            displayName: { type: string }
+        testers:
+          type: array
+          items: { $ref: '#/components/schemas/WishTester' }
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/TesterCandidate' }
+    FeedbackCreate:
+      type: object
+      additionalProperties: false
+      required: [triedProduct, solvedCoreProblem, continuedUseIntent, feedback]
+      description: |
+        Strict body. `solvedCoreProblem = true` with `triedProduct = false` is rejected (400).
+        The server derives `testerBasis` and `testerAuthorizationId`; clients cannot send them.
+      properties:
+        triedProduct: { type: boolean }
+        solvedCoreProblem: { type: boolean }
+        continuedUseIntent: { type: string, enum: [yes, maybe, no, not_applicable] }
+        feedback: { type: string, minLength: 10, maxLength: 5000 }
+    FeedbackWithdrawInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 500 }
+    AdoptionFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, deliveryId, wishId, submittedByDisplayName, testerBasis, triedProduct, solvedCoreProblem, continuedUseIntent, feedback, createdAt, withdrawnAt, withdrawalReason]
+      description: Explicit 12-field feedback DTO. Never includes submitter user id, email or testerAuthorizationId.
+      properties:
+        id: { type: string, format: uuid }
+        deliveryId: { type: string, format: uuid }
+        wishId: { type: string, format: uuid }
+        submittedByDisplayName: { type: string }
+        testerBasis: { type: string, enum: [wish_owner, authorized_tester] }
+        triedProduct: { type: boolean }
+        solvedCoreProblem: { type: boolean }
+        continuedUseIntent: { type: string, enum: [yes, maybe, no, not_applicable] }
+        feedback: { type: string }
+        createdAt: { type: string, format: date-time }
+        withdrawnAt: { type: [string, 'null'], format: date-time }
+        withdrawalReason: { type: [string, 'null'] }
+    ShippedDelivery:
+      type: object
+      additionalProperties: false
+      required: [demoUrl, releaseUrl, sourceUrl, documentationUrl, summary, knownLimitations, reviewedAt]
+      description: Explicit 7-field public delivery excerpt for a shipped case.
+      properties:
+        demoUrl: { type: [string, 'null'] }
+        releaseUrl: { type: [string, 'null'] }
+        sourceUrl: { type: [string, 'null'] }
+        documentationUrl: { type: [string, 'null'] }
+        summary: { type: string }
+        knownLimitations: { type: string }
+        reviewedAt: { type: [string, 'null'], format: date-time }
+    ShippedCaseSummary:
+      type: object
+      additionalProperties: false
+      required: [wishPublicRef, wishSlug, title, summary, categoryKey, categoryLabel, tags, adoptedAt]
+      description: Explicit 8-field public shipped case summary.
+      properties:
+        wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        wishSlug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags: { type: array, items: { type: string } }
+        adoptedAt: { type: string, format: date-time }
+    ShippedCaseDetail:
+      type: object
+      additionalProperties: false
+      required: [wishPublicRef, wishSlug, title, summary, categoryKey, categoryLabel, tags, adoptedAt, builderDisplayName, delivery, positiveTesterCount, trialTesterCount]
+      description: Explicit 12-top-level-field public shipped case detail (never emails or feedback bodies).
+      properties:
+        wishPublicRef: { type: string, pattern: '^W-[A-Z0-9]{8}$' }
+        wishSlug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        categoryKey: { type: [string, 'null'] }
+        categoryLabel: { type: [string, 'null'] }
+        tags: { type: array, items: { type: string } }
+        adoptedAt: { type: string, format: date-time }
+        builderDisplayName: { type: string }
+        delivery: { $ref: '#/components/schemas/ShippedDelivery' }
+        positiveTesterCount: { type: integer, minimum: 0 }
+        trialTesterCount: { type: integer, minimum: 0 }
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, eventType, title, body, targetType, targetId, readAt, createdAt]
+      description: Explicit 8-field in-app notification DTO. Never includes recipient user id.
+      properties:
+        id: { type: string, format: uuid }
+        eventType: { type: string, enum: [delivery_submitted, delivery_accepted, delivery_changes_requested, feedback_submitted, wish_adopted, tester_authorized] }
+        title: { type: string }
+        body: { type: string }
+        targetType: { type: [string, 'null'], enum: [wish, delivery, build_project, null] }
+        targetId: { type: [string, 'null'], format: uuid }
+        readAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    WorkspaceRole:
     WorkspaceRole:
       type: string
       enum: [owner, admin, member]

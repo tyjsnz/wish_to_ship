@@ -141,6 +141,66 @@ export class IntegrationFixture {
           ],
         },
       });
+      // 2026-12-31 M5: notifications, feedback, deliveries, updates and tester authorizations have
+      // RESTRICT FKs to app_users; adoption_feedback/deliveries RESTRICT each other. Delete in
+      // dependency order before projects, wishes and users.
+      const testerAuthScope = {
+        OR: [
+          ...(appUserIds.length > 0
+            ? [
+                { testerUserId: { in: appUserIds } },
+                { grantedBy: { in: appUserIds } },
+                { revokedBy: { in: appUserIds } },
+              ]
+            : []),
+          { wish: wishScope },
+        ],
+      };
+      await prisma.notification.deleteMany({
+        where: {
+          ...(appUserIds.length > 0
+            ? { recipientUserId: { in: appUserIds } }
+            : { id: { in: [] as string[] } }),
+        },
+      });
+      await prisma.adoptionFeedback.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ submittedBy: { in: appUserIds } }]
+              : []),
+            { authorization: testerAuthScope },
+            { wish: wishScope },
+          ],
+        },
+      });
+      await prisma.buildUpdate.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [{ authorUserId: { in: appUserIds } }]
+              : []),
+            { project: { brief: { wish: wishScope } } },
+          ],
+        },
+      });
+      await prisma.delivery.deleteMany({
+        where: {
+          OR: [
+            ...(appUserIds.length > 0
+              ? [
+                  { submittedBy: { in: appUserIds } },
+                  { reviewedBy: { in: appUserIds } },
+                ]
+              : []),
+            { project: { brief: { wish: wishScope } } },
+          ],
+        },
+      });
+      await prisma.testerAuthorization.deleteMany({
+        where: testerAuthScope,
+      });
+
       // 2026-12-31 M4: brief/build rows have RESTRICT FKs to app_users and cascade from wishes;
       // remove rows owned by test actors or attached to test wishes before deleting wishes/users.
       await prisma.buildProjectStatusHistory.deleteMany({

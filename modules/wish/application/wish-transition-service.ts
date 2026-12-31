@@ -1,4 +1,5 @@
-import type { AppError } from "@/lib/http/errors";
+import { AppError } from "@/lib/http/errors";
+import type { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { validationError } from "@/lib/http/validation";
 import { parseInput } from "@/lib/http/validation";
@@ -20,16 +21,19 @@ import {
 import { wishTransitionInputSchema } from "../validation";
 import { computeWishPermissions } from "./policy";
 import {
-  assertM4TransitionAllowed,
+  assertM5TransitionAllowed,
   canRestoreArchivedWish,
   isTransitionReasonRequired,
 } from "./transition-policy";
+import { evaluateAdoptionForWish } from "@/modules/feedback/application/adoption-policy";
+import { adoptionNotReady } from "@/modules/feedback/errors";
 import {
   evaluateWishReadinessFromDb,
   isReadinessConditionWaivable,
 } from "./readiness-policy";
 import { resolveActiveCategoryKey } from "./wish-service";
 import { getPublicEvidenceSummary } from "@/modules/evidence/application/evidence-summary";
+import { createNotifications } from "@/modules/notification/service";
 
 // 2026-12-31 M3 (ADR-0005 §4 & §6): controlled transition action API with atomic history & audit.
 
@@ -51,7 +55,31 @@ export async function transitionWish(
   const db = getPrismaClient();
   const outcome = await db.$transaction<TxOutcome>(async (tx) => {
     await lockWishRow(tx, wishId);
-    const context = await loadGovernanceWish(tx, wishId, actor);
+    let context: Awaited<ReturnType<typeof loadGovernanceWish>>;
+    try {
+      context = await loadGovernanceWish(tx, wishId, actor);
+    } catch (error) {
+      // 2026-12-31 M5 (ADR-0007 §2.5): a live public Wish is visible to anyone, so a
+      // non-manager transition attempt is 403 (not an invisible 404).
+      if (
+        error instanceof AppError &&
+        error.code === "WISH_NOT_FOUND" &&
+        !actor.isPlatformModerator
+      ) {
+        const publicWish = await tx.wish.findUnique({
+          where: { id: wishId },
+          select: { visibility: true, archivedAt: true },
+        });
+        if (
+          publicWish &&
+          publicWish.visibility === "public" &&
+          publicWish.archivedAt === null
+        ) {
+          throw wishActionForbidden();
+        }
+      }
+      throw error;
+    }
     const { wish } = context;
 
     let governanceScope: "private_manager" | "public_moderator";
@@ -75,6 +103,8 @@ export async function transitionWish(
 
     let exceptionUsed = false;
     let evaluatedPolicyVersion: string | null = null;
+    let adoptionMetadata: Record<string, Prisma.InputJsonValue> | null = null;
+    let adoptedRecipientIds: string[] = [];
 
     // build_ready target always evaluates ReadinessPolicy (hard preconditions never waived).
     if (parsed.toStatus === "build_ready") {
@@ -132,7 +162,7 @@ export async function transitionWish(
 
       // Readiness alone is not enough: the Wish must already be in brief_draft
       // (deterministic stage order; no skipping validated -> brief_draft).
-      assertM4TransitionAllowed(wish.status, "build_ready");
+      assertM5TransitionAllowed(wish.status, "build_ready");
 
       // Only count the exception when a waivable condition was actually waived.
       exceptionUsed = parsed.exceptionApproved && needsException;
@@ -149,7 +179,45 @@ export async function transitionWish(
       });
     }
 
-    assertM4TransitionAllowed(wish.status, parsed.toStatus);
+    // 2026-12-31 M5 (ADR-0007 §2.5): adopted is manager-only and requires AdoptionPolicy m5-v1.
+    if (parsed.toStatus === "adopted") {
+      if (governanceScope === "public_moderator") {
+        throw wishActionForbidden();
+      }
+      assertM5TransitionAllowed(wish.status, "adopted");
+      const evaluation = await evaluateAdoptionForWish(tx, wish.id);
+      if (!evaluation.ready) {
+        throw adoptionNotReady({
+          policyVersion: evaluation.policyVersion,
+          missingRequirements: [...evaluation.missingRequirements],
+        });
+      }
+      adoptionMetadata = {
+        policyVersion: evaluation.policyVersion,
+        adoptedByFeedbackIds: evaluation.positiveFeedbackIds,
+        positiveTesterCount: evaluation.positiveTesterCount,
+      };
+      const [projects, positiveFeedback] = await Promise.all([
+        tx.buildProject.findMany({
+          where: { brief: { wishId: wish.id } },
+          select: { builderUserId: true },
+        }),
+        evaluation.positiveFeedbackIds.length > 0
+          ? tx.adoptionFeedback.findMany({
+              where: { id: { in: evaluation.positiveFeedbackIds } },
+              select: { submittedBy: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      adoptedRecipientIds = [
+        ...new Set([
+          ...projects.map((project) => project.builderUserId),
+          ...positiveFeedback.map((item) => item.submittedBy),
+        ]),
+      ].filter((userId) => userId !== actor.id);
+    }
+
+    assertM5TransitionAllowed(wish.status, parsed.toStatus);
 
     if (
       wish.status === "archived" &&
@@ -202,6 +270,9 @@ export async function transitionWish(
         actorUserId: actor.id,
         reason: parsed.reason ?? null,
         exceptionApproved: exceptionUsed,
+        ...(adoptionMetadata
+          ? { metadata: adoptionMetadata as Prisma.InputJsonValue }
+          : {}),
       },
     });
 
@@ -223,9 +294,26 @@ export async function transitionWish(
               policyVersion: evaluatedPolicyVersion,
             }
           : {}),
+        ...(parsed.toStatus === "adopted" && adoptionMetadata
+          ? { ...adoptionMetadata, trigger: "adoption_verified" }
+          : {}),
       },
       requestId: meta.requestId,
     });
+
+    if (parsed.toStatus === "adopted" && adoptedRecipientIds.length > 0) {
+      await createNotifications(
+        tx,
+        adoptedRecipientIds.map((recipientUserId) => ({
+          recipientUserId,
+          eventType: "wish_adopted",
+          title: "需求已被采用",
+          body: `需求「${wish.title}」已获得有效正向试用反馈，并被需求负责人转为「已采用」。`,
+          targetType: null,
+          targetId: null,
+        })),
+      );
+    }
 
     if (governanceScope === "public_moderator") {
       const summary = await getPublicEvidenceSummary(tx, updated.id);

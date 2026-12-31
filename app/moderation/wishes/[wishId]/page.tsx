@@ -27,7 +27,7 @@ import {
   getWishReadinessForActor,
 } from "@/modules/wish/application/readiness-policy";
 import {
-  isM4TransitionAllowed,
+  isM5TransitionAllowed,
   isTransitionReasonRequired,
   isWishStatusValue,
 } from "@/modules/wish/application/transition-policy";
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 function buildTransitions(status: WishStatus) {
-  return WISH_STATUSES.filter((to) => isM4TransitionAllowed(status, to)).map(
+  return WISH_STATUSES.filter((to) => isM5TransitionAllowed(status, to)).map(
     (to) => ({
       toStatus: to,
       reasonRequired: isTransitionReasonRequired({

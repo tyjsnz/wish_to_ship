@@ -118,12 +118,18 @@ export function WorkspaceShell({
             >
               建造机会
             </Link>
-            <span
-              aria-disabled="true"
-              className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-sm font-medium text-muted/55"
+            <Link
+              href="/notifications"
+              className="flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-muted transition-colors hover:bg-green-soft hover:text-green"
             >
-              交付 · M5
-            </span>
+              通知
+            </Link>
+            <Link
+              href="/shipped"
+              className="flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-muted transition-colors hover:bg-green-soft hover:text-green"
+            >
+              已交付案例
+            </Link>
           </nav>
         </div>
       </header>

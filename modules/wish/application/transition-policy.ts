@@ -3,11 +3,11 @@ import { WISH_STATUSES, type WishStatus } from "../constants";
 import { wishStateConflict } from "../errors";
 import type { WishPolicySubject } from "./policy";
 
-// 2026-12-31 M4 (ADR-0006 §2): controlled transition graph — no skip-level, no implicit rollback.
-// building is reached only atomically when a Wish manager accepts an application;
-// shipped / adopted remain M5-only targets.
+// 2026-12-31 M5 (ADR-0007 §3.3–3.4): controlled transition graph.
+// M5_MANUAL_TRANSITION_GRAPH is what POST /transition and the UI may use; the full graph also
+// contains the system-triggered edges (application accept, delivery submit/review, feedback withdraw).
 
-export const M4_TRANSITION_GRAPH: Record<WishStatus, readonly WishStatus[]> = {
+export const M5_TRANSITION_GRAPH: Record<WishStatus, readonly WishStatus[]> = {
   draft: [],
   submitted: ["triage", "archived"],
   triage: ["validating", "needs_info", "not_now", "archived"],
@@ -15,42 +15,78 @@ export const M4_TRANSITION_GRAPH: Record<WishStatus, readonly WishStatus[]> = {
   validating: ["validated", "not_now", "needs_info", "archived"],
   validated: ["brief_draft", "archived"],
   brief_draft: ["validated", "build_ready", "archived"],
-  build_ready: ["archived"],
-  building: ["archived"],
-  shipped: [],
-  adopted: [],
+  build_ready: ["building", "archived"],
+  building: ["shipped", "archived"],
+  shipped: ["adopted", "building", "archived"],
+  adopted: ["shipped", "archived"],
   not_now: ["triage", "archived"],
   archived: ["triage"],
 };
+
+export const M5_MANUAL_TRANSITION_GRAPH: Record<
+  WishStatus,
+  readonly WishStatus[]
+> = {
+  ...M5_TRANSITION_GRAPH,
+  build_ready: ["archived"],
+  building: ["archived"],
+  shipped: ["adopted", "archived"],
+  adopted: ["archived"],
+};
+
+export const M5_SYSTEM_ONLY_TRANSITIONS: ReadonlyArray<{
+  from: WishStatus;
+  to: WishStatus;
+  trigger: string;
+}> = [
+  { from: "build_ready", to: "building", trigger: "application_accepted" },
+  { from: "building", to: "shipped", trigger: "delivery_submitted" },
+  { from: "shipped", to: "building", trigger: "delivery_changes_requested" },
+  { from: "adopted", to: "shipped", trigger: "feedback_withdrawn" },
+];
 
 export function isWishStatusValue(value: string): value is WishStatus {
   return (WISH_STATUSES as readonly string[]).includes(value);
 }
 
-export function isM4TransitionAllowed(
+/** Manual /transition graph check (excludes system-triggered edges). */
+export function isM5TransitionAllowed(
   fromStatus: string,
   toStatus: WishStatus,
 ): boolean {
   if (!isWishStatusValue(fromStatus)) return false;
-  return M4_TRANSITION_GRAPH[fromStatus].includes(toStatus);
+  return M5_MANUAL_TRANSITION_GRAPH[fromStatus].includes(toStatus);
 }
 
-/** Throws 409 WISH_STATE_CONFLICT with an accurate milestone hint for out-of-scope targets. */
-export function assertM4TransitionAllowed(
+/** Throws 409 WISH_STATE_CONFLICT with an accurate hint for out-of-scope targets. */
+export function assertM5TransitionAllowed(
   fromStatus: string,
   toStatus: WishStatus,
 ): void {
-  if (isM4TransitionAllowed(fromStatus, toStatus)) {
+  if (isM5TransitionAllowed(fromStatus, toStatus)) {
     return;
   }
   if (toStatus === "building") {
+    if (fromStatus === "shipped") {
+      throw wishStateConflict(
+        "「建造中」由交付被要求修改后自动回退，不能直接流转。",
+      );
+    }
+    if (fromStatus === "build_ready") {
+      throw wishStateConflict(
+        "「建造中」由需求负责人接受承接申请后自动进入，不能直接流转。",
+      );
+    }
+    throw wishStateConflict("当前需求状态不允许直接转换到「建造中」。");
+  }
+  if (toStatus === "shipped") {
     throw wishStateConflict(
-      "「建造中」由需求负责人接受承接申请后自动进入，不能直接流转。",
+      "「已交付」由提交交付且没有其他进行中的项目时自动进入，不能直接流转。",
     );
   }
-  if (toStatus === "shipped" || toStatus === "adopted") {
+  if (toStatus === "adopted") {
     throw wishStateConflict(
-      "交付与采用属于后续里程碑（M5），不能通过当前流转接口进入。",
+      "只有「已交付」的需求可以转为「已采用」，且需要满足有效试用反馈条件。",
     );
   }
   if (toStatus === "build_ready") {

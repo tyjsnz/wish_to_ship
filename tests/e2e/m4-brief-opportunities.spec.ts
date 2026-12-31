@@ -50,6 +50,48 @@ test.afterAll(async () => {
     });
     const wishIds = wishes.map((wish) => wish.id);
 
+    const testerAuthScope = {
+      OR: [
+        { testerUserId: { in: appUserIds } },
+        { grantedBy: { in: appUserIds } },
+        { revokedBy: { in: appUserIds } },
+        ...(wishIds.length > 0 ? [{ wishId: { in: wishIds } }] : []),
+      ],
+    };
+    await prisma.notification.deleteMany({
+      where: { recipientUserId: { in: appUserIds } },
+    });
+    await prisma.adoptionFeedback.deleteMany({
+      where: {
+        OR: [
+          { submittedBy: { in: appUserIds } },
+          { authorization: testerAuthScope },
+          ...(wishIds.length > 0 ? [{ wishId: { in: wishIds } }] : []),
+        ],
+      },
+    });
+    await prisma.buildUpdate.deleteMany({
+      where: {
+        OR: [
+          { authorUserId: { in: appUserIds } },
+          ...(wishIds.length > 0
+            ? [{ project: { brief: { wishId: { in: wishIds } } } }]
+            : []),
+        ],
+      },
+    });
+    await prisma.delivery.deleteMany({
+      where: {
+        OR: [
+          { submittedBy: { in: appUserIds } },
+          { reviewedBy: { in: appUserIds } },
+          ...(wishIds.length > 0
+            ? [{ project: { brief: { wishId: { in: wishIds } } } }]
+            : []),
+        ],
+      },
+    });
+    await prisma.testerAuthorization.deleteMany({ where: testerAuthScope });
     await prisma.buildProjectStatusHistory.deleteMany({
       where: {
         OR: [

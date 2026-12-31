@@ -41,8 +41,7 @@ export async function PublicPlaceholder({
             <span className="flex items-start gap-2">
               <Clock3 aria-hidden="true" className="mt-1 shrink-0" size={17} />
               <span>
-                当前里程碑：M4（Brief
-                与公开建造机会）。此入口如实说明尚未开放的能力，不展示无后端支撑的按钮、虚构需求或演示市场数据。
+                当前里程碑：M5（交付、试用反馈与采用）。此入口如实说明尚未开放的能力，不展示无后端支撑的按钮、虚构需求或演示市场数据。
               </span>
             </span>
           </Notice>

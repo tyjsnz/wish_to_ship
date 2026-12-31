@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Lock } from "lucide-react";
 
+import { TesterAuthorizationPanel } from "@/components/feedback/tester-authorization-panel";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { ArchiveWishButton } from "@/components/wish/archive-wish-button";
@@ -27,6 +28,9 @@ import type { BriefDto } from "@/modules/brief/dto";
 import { listApplicationsForBriefActor } from "@/modules/build/application/application-service";
 import type { BuildApplicationDto } from "@/modules/build/dto";
 import { EVIDENCE_TYPE_LABELS } from "@/modules/evidence/constants";
+import { getTesterPanelForActor } from "@/modules/feedback/application/tester-service";
+import { TESTER_AUTHORIZABLE_WISH_STATUSES } from "@/modules/feedback/constants";
+import type { TesterPanelView } from "@/modules/feedback/dto";
 import { WishEvidencePanel } from "@/components/wish/wish-evidence-panel";
 import { listEvidenceForActor } from "@/modules/evidence/application/evidence-queries";
 import {
@@ -41,7 +45,7 @@ import {
   getWishReadinessForActor,
 } from "@/modules/wish/application/readiness-policy";
 import {
-  isM4TransitionAllowed,
+  isM5TransitionAllowed,
   isTransitionReasonRequired,
 } from "@/modules/wish/application/transition-policy";
 import {
@@ -162,7 +166,7 @@ export default async function WishManagePage({
     ]);
     governance = {
       transitions: WISH_STATUSES.filter((to) =>
-        isM4TransitionAllowed(wish.status, to),
+        isM5TransitionAllowed(wish.status, to),
       ).map((to) => ({
         toStatus: to,
         reasonRequired: isTransitionReasonRequired({
@@ -198,6 +202,21 @@ export default async function WishManagePage({
     if (brief) {
       const result = await listApplicationsForBriefActor(actor, brief.id);
       briefApplications = result.items;
+    }
+  }
+
+  let testerPanel: TesterPanelView | null = null;
+  let canAuthorizeTesters = false;
+  if (isManager) {
+    canAuthorizeTesters =
+      !isArchived &&
+      (TESTER_AUTHORIZABLE_WISH_STATUSES as readonly string[]).includes(
+        wish.status,
+      );
+    try {
+      testerPanel = await getTesterPanelForActor(actor, wish.id);
+    } catch {
+      testerPanel = null;
     }
   }
 
@@ -327,6 +346,16 @@ export default async function WishManagePage({
               canEditWish={wish.permissions.canEdit}
               initialBrief={brief}
               initialApplications={briefApplications}
+            />
+          </div>
+        ) : null}
+
+        {isManager && testerPanel ? (
+          <div className="mt-6">
+            <TesterAuthorizationPanel
+              wishId={wish.id}
+              panel={testerPanel}
+              canAuthorize={canAuthorizeTesters}
             />
           </div>
         ) : null}

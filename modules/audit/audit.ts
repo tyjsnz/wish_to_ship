@@ -9,7 +9,10 @@ export type AuditEntityType =
   | "opportunity_assessment" // 2026-12-31 M3
   | "brief" // 2026-12-31 M4
   | "build_application" // 2026-12-31 M4
-  | "build_project"; // 2026-12-31 M4
+  | "build_project" // 2026-12-31 M4
+  | "wish_tester_authorization" // 2026-12-31 M5
+  | "delivery" // 2026-12-31 M5
+  | "adoption_feedback"; // 2026-12-31 M5
 
 export interface AuditEvent {
   actorUserId: string | null;

@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { countUnreadNotifications } from "@/modules/notification/service";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { Actor } from "@/modules/auth/types";
@@ -14,12 +15,22 @@ const publicLinks = [
   { href: "/submit", label: "提交问题" },
 ] as const;
 
-export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
+export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
+  let unreadCount = 0;
+  if (actor) {
+    try {
+      unreadCount = await countUnreadNotifications(actor.id);
+    } catch {
+      unreadCount = 0;
+    }
+  }
+  const notificationLabel = unreadCount > 0 ? `通知 (${unreadCount})` : "通知";
   const mobileLinks: ReadonlyArray<{ href: string; label: string }> = actor
     ? [
         ...publicLinks,
         { href: "/wishes", label: "我的需求" },
         { href: "/builds", label: "我的承接" },
+        { href: "/notifications", label: notificationLabel },
         { href: "/workspaces", label: "我的工作区" },
         ...(actor.isPlatformModerator
           ? [{ href: "/moderation", label: "审核队列" }]
@@ -78,6 +89,12 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               >
                 我的承接
               </Link>
+              <Link
+                href="/notifications"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+              >
+                {notificationLabel}
+              </Link>
             </>
           ) : null}
           {actor?.isPlatformModerator ? (
@@ -116,7 +133,7 @@ export function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M4 · Brief 与建造机会
+            M5 · 交付与采用
           </Badge>
         </div>
       </div>

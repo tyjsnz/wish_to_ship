@@ -147,6 +147,8 @@ CREATE TABLE wish_status_history (
   actor_user_id UUID REFERENCES app_users(id) ON DELETE RESTRICT,
   reason TEXT CHECK (reason IS NULL OR char_length(reason) <= 500),
   exception_approved BOOLEAN NOT NULL DEFAULT FALSE,
+  -- 2026-12-31 M5 (ADR-0007): adoption / aggregate-transition metadata, always a JSON object.
+  metadata JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(metadata) = 'object'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_wish_status_history ON wish_status_history (wish_id, created_at DESC);
@@ -343,50 +345,101 @@ CREATE TABLE build_project_status_history (
 );
 CREATE INDEX idx_build_project_status_history_project ON build_project_status_history (build_project_id, created_at DESC);
 
+-- 2026-12-31 M5 (ADR-0007): tester authorizations, progress updates, deliveries, trial feedback
+-- and in-app notifications. The Wish owner is implicitly qualified (no row); everyone else is
+-- authorized by a Wish manager and revoked with a soft flag that never purges history.
+CREATE TABLE wish_tester_authorizations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
+  tester_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
+  granted_by UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
+  granted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  note TEXT CHECK (note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND 300),
+  revoked_at TIMESTAMPTZ,
+  revoked_by UUID REFERENCES app_users(id) ON DELETE RESTRICT,
+  revoke_reason TEXT CHECK (revoke_reason IS NULL OR char_length(btrim(revoke_reason)) BETWEEN 1 AND 500),
+  CHECK (
+    (revoked_at IS NULL AND revoked_by IS NULL)
+    OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL)
+  )
+);
+-- At most one active (non-revoked) authorization per Wish and tester.
+CREATE UNIQUE INDEX wish_tester_authorizations_active_key
+  ON wish_tester_authorizations (wish_id, tester_user_id) WHERE revoked_at IS NULL;
+CREATE INDEX idx_wish_tester_authorizations_wish ON wish_tester_authorizations (wish_id, granted_at DESC);
+CREATE INDEX idx_wish_tester_authorizations_tester ON wish_tester_authorizations (tester_user_id);
+
 CREATE TABLE build_updates (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   build_project_id UUID NOT NULL REFERENCES build_projects(id) ON DELETE CASCADE,
-  author_user_id UUID NOT NULL REFERENCES app_users(id),
-  status_label TEXT,
-  body TEXT NOT NULL,
-  visibility TEXT NOT NULL DEFAULT 'workspace' CHECK (visibility IN ('private', 'workspace', 'public')),
+  author_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
+  status_label TEXT CHECK (status_label IS NULL OR char_length(btrim(status_label)) BETWEEN 1 AND 80),
+  body TEXT NOT NULL CHECK (char_length(btrim(body)) BETWEEN 5 AND 5000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX idx_build_updates_project ON build_updates (build_project_id, created_at DESC);
 
 CREATE TABLE deliveries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   build_project_id UUID NOT NULL REFERENCES build_projects(id) ON DELETE CASCADE,
-  submitted_by UUID NOT NULL REFERENCES app_users(id),
-  demo_url TEXT,
-  source_url TEXT,
-  release_url TEXT,
-  documentation_url TEXT,
-  summary TEXT NOT NULL,
-  known_limitations TEXT,
-  acceptance_checklist JSONB NOT NULL DEFAULT '[]'::JSONB,
-  status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'accepted', 'changes_requested', 'rejected')),
-  reviewed_by UUID REFERENCES app_users(id),
+  submitted_by UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
+  brief_version INTEGER NOT NULL CHECK (brief_version >= 1),
+  demo_url TEXT CHECK (demo_url IS NULL OR char_length(demo_url) <= 500),
+  release_url TEXT CHECK (release_url IS NULL OR char_length(release_url) <= 500),
+  source_url TEXT CHECK (source_url IS NULL OR char_length(source_url) <= 500),
+  documentation_url TEXT CHECK (documentation_url IS NULL OR char_length(documentation_url) <= 500),
+  summary TEXT NOT NULL CHECK (char_length(btrim(summary)) BETWEEN 20 AND 5000),
+  known_limitations TEXT NOT NULL CHECK (char_length(btrim(known_limitations)) BETWEEN 2 AND 3000),
+  run_instructions TEXT NOT NULL CHECK (char_length(btrim(run_instructions)) BETWEEN 2 AND 5000),
+  -- Server snapshot of [{criterionIndex, given, when, then, passed, note}] for the Brief version.
+  acceptance_results JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(acceptance_results) = 'array'),
+  status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'accepted', 'changes_requested')),
+  reviewed_by UUID REFERENCES app_users(id) ON DELETE RESTRICT,
   review_note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  reviewed_at TIMESTAMPTZ
+  reviewed_at TIMESTAMPTZ,
+  CHECK (demo_url IS NOT NULL OR release_url IS NOT NULL),
+  CHECK (
+    (status = 'submitted' AND reviewed_by IS NULL AND reviewed_at IS NULL)
+    OR (status <> 'submitted' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)
+  ),
+  CHECK (
+    (status = 'submitted' AND review_note IS NULL)
+    OR (status = 'accepted' AND (review_note IS NULL OR char_length(review_note) <= 3000))
+    OR (status = 'changes_requested' AND char_length(btrim(review_note)) BETWEEN 10 AND 3000)
+  )
 );
 CREATE INDEX idx_deliveries_project ON deliveries (build_project_id, created_at DESC);
 
 CREATE TABLE adoption_feedback (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  delivery_id UUID NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+  delivery_id UUID NOT NULL REFERENCES deliveries(id) ON DELETE RESTRICT,
   wish_id UUID NOT NULL REFERENCES wishes(id) ON DELETE CASCADE,
-  submitted_by UUID NOT NULL REFERENCES app_users(id),
-  is_authorized_tester BOOLEAN NOT NULL DEFAULT FALSE,
-  tried_product BOOLEAN NOT NULL DEFAULT FALSE,
+  submitted_by UUID NOT NULL REFERENCES app_users(id) ON DELETE RESTRICT,
+  -- Server-derived: wish_owner (tester_authorization_id NULL) or authorized_tester.
+  tester_basis TEXT NOT NULL CHECK (tester_basis IN ('wish_owner', 'authorized_tester')),
+  tester_authorization_id UUID REFERENCES wish_tester_authorizations(id) ON DELETE RESTRICT,
+  tried_product BOOLEAN NOT NULL,
   solved_core_problem BOOLEAN NOT NULL,
   continued_use_intent TEXT NOT NULL CHECK (continued_use_intent IN ('yes', 'maybe', 'no', 'not_applicable')),
-  feedback TEXT,
-  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'workspace', 'public')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  feedback TEXT NOT NULL CHECK (char_length(btrim(feedback)) BETWEEN 10 AND 5000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  withdrawn_at TIMESTAMPTZ,
+  withdrawal_reason TEXT CHECK (withdrawal_reason IS NULL OR char_length(btrim(withdrawal_reason)) BETWEEN 1 AND 500),
+  CHECK (
+    (tester_basis = 'wish_owner' AND tester_authorization_id IS NULL)
+    OR (tester_basis = 'authorized_tester' AND tester_authorization_id IS NOT NULL)
+  ),
+  CHECK (NOT (solved_core_problem AND NOT tried_product))
 );
+-- At most one active (non-withdrawn) feedback per delivery and submitter.
+CREATE UNIQUE INDEX adoption_feedback_active_key
+  ON adoption_feedback (delivery_id, submitted_by) WHERE withdrawn_at IS NULL;
 CREATE INDEX idx_adoption_feedback_wish ON adoption_feedback (wish_id, created_at DESC);
+CREATE INDEX idx_adoption_feedback_delivery ON adoption_feedback (delivery_id);
 
+-- Event types: delivery_submitted, delivery_accepted, delivery_changes_requested,
+-- feedback_submitted, wish_adopted, tester_authorized.
 CREATE TABLE notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
