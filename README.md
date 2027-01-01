@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列、M4 Brief/公开建造机会与承接申请、M5 交付、试用反馈、采用与公开 Shipped 案例，以及 M6 发布准备与加固（邮件 outbox、按 actor 限流与幂等加固、SEO/noindex/可访问性、运维文档）**（M0–M6 本地关口已通过；M2–M6 仅本地提交、未推送远端）。**C-14 上线阻断项（隐私政策、服务条款、数据导出/删除与保留期限）尚未实现**，支付与 AI（P1）也未实现。Docker 运行时与真实 Resend 投递仍未验证；通知邮件 outbox 需要部署方配置定时触发（见 [运维手册](docs/OPERATIONS.md)）。
+> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列、M4 Brief/公开建造机会与承接申请、M5 交付、试用反馈、采用与公开 Shipped 案例，以及 M6 发布准备与加固（邮件 outbox、按 actor 限流与幂等加固、SEO/noindex/可访问性、运维文档）**（M0–M6 本地关口与 GitHub Actions CI run #8 均已通过；M0–M6 已推送到远端）。**C-14 上线阻断项（隐私政策、服务条款、数据导出/删除与保留期限）尚未实现**，支付与 AI（P1）也未实现。Docker 运行时与真实 Resend 投递仍未验证；通知邮件 outbox 需要部署方配置定时触发（见 [运维手册](docs/OPERATIONS.md)）。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -219,7 +219,7 @@ docs/               产品/工程/ADR/实施状态
 - 幂等与反垃圾：`POST /api/v1/wishes` 支持可选 `Idempotency-Key`（库内只存 SHA-256），同键同负载重放 200 且不重复写数据、不耗限流额度，同键不同负载 409；单 actor 每小时创建 ≥20 次返回 429 并带 `Retry-After`。
 - 10 个参考类别字典由 `pnpm db:seed` 幂等 upsert（不插入任何用户、工作区或 Wish 演示数据）；M2 契约已冻结于 `api/openapi.yaml`（后续里程碑继续冻结各自契约）。
 
-## M3 已提供（本地提交，未推送）
+## M3 已提供
 
 - 证据：8 类证据（发生频率佐证、样本/访谈/试用意愿、工作流数据、付费意愿声明、替代方案不满、其他），按 `private`/`workspace`/`public` 授权范围可见；参与型意愿按（需求, 用户, 类型）去重；手动人工核验（通过/驳回/重置）及审计；不启用 `actual_payment`。
 - 公开证据摘要：只展示公开授权且未被驳回的聚合计数（总证据、已核验、去重参与者、各类意愿数），不暴露证据正文、来源、身份或外键。
@@ -229,7 +229,7 @@ docs/               产品/工程/ADR/实施状态
 - 需求详情页新增「推进状态与机会评估」面板；平台审核员角色通过 `pnpm moderator:grant <email>` 授予（数据库标记 `is_platform_moderator`）。
 - 席位边界：M3 时点尚未实现 BuildUpdate 进度更新、交付与交付审核、试用反馈（`adopted`）、通知与支付/AI；这些能力已在 M5 部分实现（见下），支付与 AI 仍未实现。
 
-## M4 已提供（本地提交，未推送）
+## M4 已提供
 
 - **Brief（每个 Wish 一个，多版本）**：经理（个人创建者；工作区 Owner/Admin 或仍为成员的创建者）在需求管理页填写 Brief 草稿；每次保存追加不可变的 `brief_versions` 行（上限 50 版本）。首次保存时若需求为 `validated`，同事务自动推进到 `brief_draft`。确认（`POST /brief/confirm`）要求问题与背景、目标用户、目标、MVP 范围、非目标、用户场景、功能需求、Given/When/Then 验收标准、风险全部完整；发布（`POST /brief/publish`）要求当前版本已确认、需求公开且未归档并处于 `brief_draft`。修改已确认/已发布内容会生成新版本并重置为草稿、清空确认（需重新确认）；需求进入 `build_ready` 后锁定 Brief（不能改、不能撤回）。`GET /brief/export` 导出 Markdown（仅 `publicRef`、版本、内容与证据摘要，不含邮箱/内部 ID）。
 - **受控状态机与准入 `m4-v1`**：接通 `validated → brief_draft → build_ready`（不可跳级），`brief_draft → validated/archived`、`build_ready → archived`、`building → archived`；`building` 只由接受申请触发（M5 起追加 `building ↔ shipped` 聚合与 `shipped → adopted`，见下）。`ReadinessPolicy` 升至 `m4-v1`：`mvp_scope_missing`/`acceptance_criteria_missing` 由当前 Brief 版本计算，`brief_not_confirmed_public`（硬前提）由“Brief 已发布+公开+当前版本已确认+需求公开未归档”满足；平台 Moderator 带理由例外只能豁免可豁免项并记录 `exceptionApproved`/`policyVersion`，阻塞时写审计不改状态。
@@ -239,7 +239,7 @@ docs/               产品/工程/ADR/实施状态
 - **契约与文档**：`api/openapi.yaml` 升至 `version: 1.3.0`，冻结 M4 新路径与 `Brief`/`BriefContent`/`PublicOpportunitySummary`/`PublicOpportunityDetail`/`BuildApplication`/`BuildProject` 等 schema（`additionalProperties: false`）；`db/schema.sql` 与迁移 `20261231010000_m4_brief_build` 对齐；新增 `docs/adr/0006-m4-brief-and-build-opportunities.md` 与 `docs/m4-implementation-plan.md`。
 - **边界**：M4 时点不包含 BuildUpdate、Delivery/交付审核、试用反馈/`adopted`、通知与邮件 outbox、Shipped 页面、AI Brief 生成、Brief 附件上传、申请撤回接口与平台 Brief 审核后台（交付/反馈/采用/Shipped/站内通知已在 M5 提供，见下）。
 
-## M5 已提供（本地提交，未推送）
+## M5 已提供
 
 - **进度更新与交付**：Builder 在 `/builds/[projectId]` 提交进度更新（`GET/POST /api/v1/build-projects/{projectId}/updates`，仅 `in_progress|submitted` 且需求未归档）与交付物（`POST .../deliveries`，仅 `in_progress`、需求 `building`、Brief 当前版本已确认）。交付必须至少有一个 http/https（≤500、无凭据）的 demo 或 release 地址，并提供完成说明（20–5000）、已知限制（2–3000）、运行说明（2–5000）与逐项验收结果（恰好覆盖当前 Brief 版本全部验收标准，失败项需说明）；服务端快照 Given/When/Then，不信任客户端历史。提交后项目转 `submitted`，当没有其他进行中项目时需求聚合为 `shipped`，写项目历史、审计并通知需求经理。
 - **交付审核**：仅需求经理可 `POST /api/v1/deliveries/{deliveryId}/review`（`accept` 或 `request_changes`，要求修改必须填写 10–3000 字说明）；只能审核项目最新交付。`accept` 让交付与项目 `accepted`，需求保持 `shipped`——**接受交付不等于 `adopted`**；`request_changes` 让交付 `changes_requested`、项目回 `in_progress`，需求按聚合规则回到 `building`。两者都写项目历史、审计并通知 Builder。
@@ -251,7 +251,7 @@ docs/               产品/工程/ADR/实施状态
 - **契约与文档**：`api/openapi.yaml` 升至 `version: 1.4.0`，M5 全部路径与显式 DTO schema 冻结（无遗留 `UNIMPLEMENTED` 草案）；`db/schema.sql` 同步 M5 表/约束/部分唯一索引与 `wish_status_history.metadata`；新增 `docs/adr/0007-m5-delivery-feedback-and-adoption.md` 与 `docs/m5-implementation-plan.md`。
 - **边界**：M5 时点的邮件 outbox、全路径限流/幂等加固、SEO/可访问性收尾与上线前合规已在 M6 部分补齐（见下；C-14 合规仍缺）；不包含支付、AI（P1）与数据导出/删除 SLA；承接申请撤回与 Brief 版本压缩仍无接口。
 
-## M6 已提供（本地提交，未推送）
+## M6 已提供
 
 - **邮件 outbox**：6 类业务通知（交付提交/接受/要求修改、反馈提交、被采用、被授权测试者）在业务事务内同时写入 `email_outbox`，固定模板（主题 `[Wish to Ship] <标题>` + 站内通知文案 + `APP_URL` 站内链接），不含反馈正文、他人邮箱或 Token；魔法链接与工作区邀请继续同步发送。`processEmailOutbox` 以 `FOR UPDATE SKIP LOCKED` 领取到期行，成功置 `sent`，失败脱敏记录 `last_error` 并按 1/2/4/8/16 分钟退避（封顶 1 小时），最多 5 次后 `failed`；同时清理 1 天前的限流计数行。内部路由 `POST /api/internal/email-outbox/process` 由 `EMAIL_WORKER_TOKEN` 保护（未配置 404、令牌错误 401、成功 200 计数、异常 503），`pnpm email:outbox` 为触发脚本。
 - **限流与幂等加固**：`rate_limit_counters` 固定窗口按 actor 计数，新增 8 条策略（申请 10/h、交付 10/h、反馈 20/h、进度更新 120/h、测试者授权 60/h、交付审核 120/h、Wish 流转 120/h、工作区邀请 30/h），超限 429 `RATE_LIMITED` + `Retry-After` 且零副作用；申请、交付、反馈三个创建端点支持可选 `Idempotency-Key`（重放返回原资源当前状态、不重复写审计/通知/outbox/不耗限流；同键不同体 409 `IDEMPOTENCY_CONFLICT`；非法 key 400）。

@@ -6,7 +6,7 @@
 - 分支：`main`
 - 最近交接日期：2027-01-01（M6 交接；M5 交接：2026-12-31；M4、M3、M2 交接：2026-12-31；M1 交接：2026-12-21）
 - 当前检查点：**M6 发布准备与加固（邮件 outbox、限流/幂等加固、SEO/noindex/可访问性、运维文档）已实现且本地关口全部通过；不含 C-14 合规**
-- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 本地提交 `97d4fb4`、**M6 只做本地 Conventional Commit，均未 `git push`，因此 GitHub Actions 未运行**。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
+- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；GitHub Actions run #7（`148c446`）在 integration 失败（测试硬编码 `http://localhost:3000` vs CI `APP_URL=http://127.0.0.1:3000`），修复后 run #8（`c3b3a47`）全部通过。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
 - 最新测试/风险明细：`docs/IMPLEMENTATION_STATUS.md`
 
 > 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准；M6 实现裁决见 `docs/adr/0008-m6-release-readiness.md`（M5 见 `0007`，M4 见 `0006`，M3 见 `0005`，M2 见 `0004`，M1 见 `0003`）。
@@ -16,7 +16,7 @@
 1. 克隆仓库到纯英文短路径；若在原机器续作，先 `git status --short` 与 `git log --oneline -5` 核对本地提交与未提交改动。
 2. 阅读 `AGENTS.md`、本文、`docs/IMPLEMENTATION_STATUS.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/OPERATIONS.md`、`docs/adr/0001`、`0003`、`0004`、`0005`、`0006`、`0007`、`0008`。
 3. 按下面 Windows 步骤配置环境、应用迁移（M0 → M6 共 8 条）并执行检查。
-4. **M0–M6 已按已接受 ADR 全部实现。** 下一步是上线前工作（C-14 合规：隐私政策、条款、数据导出/删除与保留期限）与部署后验证（真实 Resend/SMTP 投递、容器运行时、outbox 定时触发、远端 CI）；没有用户明确授权，不要顺手做 P1/P2（支付、托管、AI、公开开发者信用分等），也不要修改已冻结的 M0–M6 业务口径。
+4. **M0–M6 已按已接受 ADR 全部实现。** 下一步是上线前工作（C-14 合规：隐私政策、条款、数据导出/删除与保留期限）与部署后验证（真实 Resend/SMTP 投递、容器运行时、outbox 定时触发）；没有用户明确授权，不要顺手做 P1/P2（支付、托管、AI、公开开发者信用分等），也不要修改已冻结的 M0–M6 业务口径。
 5. 若用户授权处理 C-14 或新增范围：先冻结范围与契约（列出文件/迁移/测试计划），再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。
 6. 在用户已明确授权的范围内，Agent 可自行确认实现内技术选择、运行检查与修复失败；但必须报告偏差，不能修改产品规则、验收标准来让测试通过。
 7. 未经用户确认**绝不 `git push`**；也不要停止或重启无关本机进程。
@@ -123,7 +123,7 @@ Auth.js v5 beta 数据库会话 + 邮箱魔法链接；`auth_*` 四表 + `app_us
 - **M5 已知边界**：`adopted` 只能由经理手动转换，接受交付永不自动采用；仅最新交付可审核/可提交反馈；同一交付同一提交者仅一条有效反馈；测试者授权仅限 `build_ready|building|shipped|adopted` 且未归档的需求；撤回授权不追溯反馈；`adopted` 后不因新交付自动变化（仅反馈撤回回退或手动归档）；承接申请 `withdrawn` 无接口；Brief 50 版本上限无压缩接口。
 - **Docker/Compose 运行时未验证**（daemon 不可用，仅 config 校验）。
 - **Resend 真实投递未验证**；无生产 Key；本地使用 `EMAIL_PROVIDER=file` 捕获与内存 provider 集成测试。
-- **M2/M3/M4/M5/M6 远端 CI 未运行**（均只本地提交、未 push）。
+- **远端 CI 已通过**：M2–M6 已推送，GitHub Actions run #8（`c3b3a47`）success；run #7（`148c446`）曾因集成测试硬编码链接与 CI `APP_URL` 不一致失败，已在 `c3b3a47` 修复。
 - **验收边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖；M6 未改业务口径）。
 - `.env`、`.tmp`、数据库数据、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器/报告不进 Git。
 
@@ -287,7 +287,7 @@ M0–M6 已按已接受 ADR 全部实现并通过本地关口。后续工作在�
 
 - 只推 `main` 的正常快进历史，不 force push；未经用户确认不 `git push`、不重启无关服务。保留 Apache-2.0 LICENSE。
 - 每个里程碑只提交相关内容；提交前用 `git status --short`、`git diff --cached --name-only` 与 `git check-ignore` 确认 `.env`/`.tmp`/`.next`/`lib/generated`/数据库数据/Playwright 报告未加入。`CHANGES.log` 是本地开发日志，按格式追加。
-- 远端历史：M1 `f2eac9b` 推送且 Actions run 50689927195 成功；**M2 (`b9347c6`)、M3 (`e61f886`)、M4 (`e22ed59`)、M5 (`97d4fb4`) 与 M6 均只本地提交、未推送**，其 GitHub Actions 未运行；以后授权推送后必须以新 commit 的实际 Actions 结果为准。
+- 远端历史：M1 `f2eac9b` 推送且 Actions run 50689927195 成功；M2 (`b9347c6`)、M3 (`e61f886`)、M4 (`e22ed59`)、M5 (`97d4fb4`)、M6 (`148c446`) 与 M6 测试修复 (`c3b3a47`) 已于 2027-01-01 推送到 `origin/main`；GitHub Actions run #7（`148c446`）在 integration 失败（测试硬编码链接），run #8（`c3b3a47`）**success**（https://github.com/tyjsnz/wish_to_ship/actions/runs/53119299457）；后续推送仍须用户明确授权。
 - `AGENTS.md` 末尾 Next.js 自动块由 Next 维护，不要无故删。
 
 ## 8. 快速排障
@@ -320,7 +320,7 @@ M0–M6 已按已接受 ADR 全部实现并通过本地关口。后续工作在�
 
 - [x] `git status --short` 仅包含预期源码/测试/文档/迁移/ADR；`.env`、`.tmp`、PG 数据、生成 Prisma、`.next`、报告均被忽略。
 - [x] Windows 本机验证：Node 22.23.4 / pnpm 12.4.1（经 node 入口）/ 原生 PostgreSQL 17.12；偏差已记录。
-- [x] M6 实际通过 `prettier --check .`、`eslint . --max-warnings=0`（0 warning）、`tsc --noEmit`（0 错误）、unit 17/123、integration 14/64、`next build` exit 0、Chromium E2E 19 全过（`E2E_PORT=3100 --trace=off --workers=4`，20.5s）、fresh 空库 M0→M6 迁移（8 条）与 `seed`×2、`docker compose config --quiet`；未验证项（C-14、真实 Resend 投递、Docker 运行时、远端 CI）均如实标注。
+- [x] M6 实际通过 `prettier --check .`、`eslint . --max-warnings=0`（0 warning）、`tsc --noEmit`（0 错误）、unit 17/123、integration 14/64、`next build` exit 0、Chromium E2E 19 全过（`E2E_PORT=3100 --trace=off --workers=4`，20.5s）、fresh 空库 M0→M6 迁移（8 条）与 `seed`×2、`docker compose config --quiet`；GitHub Actions run #8（`c3b3a47`）全部通过；未验证项（C-14、真实 Resend 投递、Docker 运行时）均如实标注。
 - [x] M6 服务端授权与 PII 边界：内部 outbox 路由无 token 404 / 错 token 401；邮件正文不含反馈正文/他人邮箱/Token；`last_error` 脱敏；sitemap 仅公开实体；限流与幂等拒绝零副作用；重放不重复写审计/通知/outbox；集成覆盖 `tester_authorized` 入队与内存 provider 送达路径及完整失败重试至 `failed`，E2E 覆盖匿名内部路由 401；未改 M0–M5 业务口径、未调用 LLM、未做 C-14。
 - [x] `docs/IMPLEMENTATION_STATUS.md`、`HANDOFF.md`、`AGENTS.md`、`docs/IMPLEMENTATION_PLAN.md`、`README.md`、`CHANGES.log`、`api/openapi.yaml`、`db/schema.sql`、`docs/OPERATIONS.md` 已同步到 M6。
-- [x] M6 只本地提交（Conventional Commits），**未 `git push`**。
+- [x] M6 与测试修复已推送 `origin/main`（`148c446`、`c3b3a47`），GitHub Actions run #8 `success`；后续推送仍需用户确认。

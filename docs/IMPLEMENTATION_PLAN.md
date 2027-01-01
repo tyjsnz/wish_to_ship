@@ -5,7 +5,7 @@
 - 日期：2026-12-21（最近更新 2027-01-01）
 - 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系（M2 见 ADR-0004，M3 见 ADR-0005，M4 见 ADR-0006/M5 见 ADR-0007/M6 见 ADR-0008 与 `docs/IMPLEMENTATION_STATUS.md`）
 
-> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M6 已完成本地验收；下一步是上线前 C-14 合规与部署验证（见 §7）。M2、M3、M4、M5、M6 均仅本地提交，未推送远端。
+> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M6 已完成本地验收；下一步是上线前 C-14 合规与部署验证（见 §7）。M2–M6 已推送 `origin/main`，GitHub Actions CI run #8（`c3b3a47`）通过。
 
 ## 1. 需求理解
 
@@ -326,10 +326,10 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 
 ## 7. 当前下一步（M6 已完成本地关口；上线前 C-14 与部署验证待做）
 
-M0–M6 已按已接受 ADR 全部实现并通过本地关口验收（M2–M6 尚未推送远端；容器运行时、真实 Resend 投递与 C-14 合规未完成）。用户确认 M6 发信通道选 A（本地捕获验证，真实投递留待部署后）与范围选 B（技术加固 + 邮件 outbox + SEO/可访问性 + 运维文档，不含 C-14）后，M6 已按 ADR-0008 实施并通过本地全部检查：
+M0–M6 已按已接受 ADR 全部实现并通过本地关口验收（M2–M6 已推送远端且 GitHub Actions CI run #8 通过；容器运行时、真实 Resend 投递与 C-14 合规未完成）。用户确认 M6 发信通道选 A（本地捕获验证，真实投递留待部署后）与范围选 B（技术加固 + 邮件 outbox + SEO/可访问性 + 运维文档，不含 C-14）后，M6 已按 ADR-0008 实施并通过本地全部检查：
 
 1. **M6 已完成**：`email_outbox` 与 `rate_limit_counters` 迁移、6 类通知邮件 outbox（重试退避、脱敏、内部 worker 路由、`pnpm email:outbox`）、8 条按 actor 限流、申请/交付/反馈 `Idempotency-Key`、`robots.txt`/`sitemap.xml`/metadata/canonical/`aria-current`、`docs/OPERATIONS.md`、OpenAPI 1.5.0 与 `db/schema.sql`；记录于 `docs/IMPLEMENTATION_STATUS.md` 与 ADR-0008。C-12 的 M6 部分已关闭。
 2. **上线阻断项 C-14 仍开放**：隐私政策、服务条款、数据导出/删除端点与保留期限、法务审查（`docs/OPERATIONS.md` §7）。在用户明确授权前不开始实现，也不做 P1/P2（支付、AI、公开开发者信用分等）。
 3. **部署后验证**：真实 Resend/SMTP 投递与退信观测；配置 `EMAIL_WORKER_TOKEN` 与 outbox 定时调度（cron / Windows 任务计划 / 宿主 curl）；在有 Docker 的环境补验 `docker compose up --build`、容器迁移与 `/health`；确认 `APP_URL` 使 `robots.txt` 与 `sitemap.xml` 输出生产域名。
-4. **推送**：未经用户确认不 `git push`；授权后记录 M2–M6 新 commit 的实际 GitHub Actions 结果。
+4. **推送（已完成）**：2027-01-01 经用户授权推送 `origin/main`；run #7（`148c446`）因集成测试硬编码链接在 CI 失败，修复 `c3b3a47` 后 run #8 `success`。后续推送仍需用户确认。
 5. 若用户授权 C-14 或新范围：先冻结范围与契约并列出文件/迁移/测试计划，再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。

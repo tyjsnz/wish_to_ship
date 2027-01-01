@@ -5,7 +5,7 @@
 - Date: 2027-01-01
 - Agent / Owner: WorkBuddy 本地会话
 - Next milestone: **无（M0–M6 已按已接受 ADR 实现）；上线前需完成 C-14 合规与部署后验证**
-- Git 状态：M0/M1 已在 `origin/main`；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 本地提交 `97d4fb4`、**M6 仅做本地 Conventional Commit，均未推送 `origin/main`，因此 GitHub Actions 未运行、远端 CI 未验证**。
+- Git 状态：M0/M1 已在 `origin/main`；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`。GitHub Actions：run #7（`148c446`）在 integration 失败（测试硬编码 `http://localhost:3000` 而 CI 设置 `APP_URL=http://127.0.0.1:3000`），修复后 run #8（`c3b3a47`）**全部步骤 success**。
 
 ## Completed
 
@@ -72,7 +72,7 @@
 - [ ] **真实邮件投递未验证**：无生产 Resend Key；本地用 `EMAIL_PROVIDER=file` 捕获与集成测试内存 provider 验证 outbox 成功/失败/重试/跳过锁定；真实投递与退信处理由部署方在非生产环境验证。
 - [ ] **容器运行时仍未验证**：本机 Docker daemon/引擎不可用；仅 `docker compose config --quiet` 通过。
 - [ ] **outbox 处理需要外部触发**：未内置常驻 worker/进程内定时器；需部署方配置 cron、Windows 任务计划或宿主 curl `POST /api/internal/email-outbox/process`（见 `docs/OPERATIONS.md` §4）。未配置 `EMAIL_WORKER_TOKEN` 时路由 404，通知邮件只会留在 `pending`（不会丢失）。
-- [ ] **GitHub Actions 未验证 M2–M6**：均只做本地提交、未 `git push`。
+- [x] **GitHub Actions 已验证 M2–M6**：M2–M6 已推送 `origin/main`；run #7（`148c446`）因集成测试把通知邮件链接硬编码为 `http://localhost:3000`、与 CI `APP_URL=http://127.0.0.1:3000` 不一致而失败，`c3b3a47` 改为用 `getAppUrl()` 推导，run #8（`c3b3a47`）全部通过。
 - [ ] **未关闭的冲突**：C-14（上线前法律/隐私/数据导出删除）。已在 M6 关闭：C-12 的 M6 部分（邮件 outbox、全路径限流与幂等加固、SEO/noindex 与可访问性收尾，按 ADR-0008）。更早已关闭：C-09、C-10（M5）、C-12 的 M5 部分（OpenAPI 1.4.0 冻结 M5 契约）、C-06、C-08、C-03/C-04 的 M4 部分、C-01、C-02、C-05、C-07、C-13 等（详见 `docs/IMPLEMENTATION_PLAN.md` §5）。
 - [ ] **验收测试边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖，M6 未改动其业务口径）。
 - [ ] **M6 已知边界**：outbox 仅覆盖 6 类业务通知，魔法链接与邀请仍同步发送；通知列表无分页；`email_outbox` 无自动归档与保留策略（运维文档提供清理 SQL）；限流为固定窗口计数（非滑动窗口/分布式限流器），按 actor 而非 IP；幂等重放返回资源当前状态而非快照；重复提交同一业务（不同 `Idempotency-Key`）仍由各自业务唯一约束兜底；`/sitemap.xml` 每类上限 5000 且为动态生成（未做缓存/分片）；内部 outbox 路由仅靠共享 token 保护，无 IP 白名单或 mTLS；M6 不包含 C-14。
@@ -95,7 +95,7 @@
 | 主库测试后残留检查 | 通过（已清理） | 业务表与 `notifications`/`email_outbox`/`idempotency_keys` 均为 0；`app_users=1` 为真实账户 `tyjsnz@gmail.com`；发现 3 行孤儿 `rate_limit_counters`（actor 已删除的测试桶）已删除，并为 m1/m2/m3 E2E 补充限流计数清理、为 m4/m5 E2E 补充按 `entityId` 清理系统 actor（撤回自动回退产生）的 `wish.transitioned` 审计，最终回归后 `rate_limit_counters=0` 且无新增孤儿审计；`audit_logs=12` 为 2026-12-30～2026-12-31 早期手工/测试遗留的只追加历史行（对应实体已不存在），按只追加口径保留未删。 |
 | OpenAPI 校验 | 通过 | PyYAML 解析成功：`version: 1.5.0`，**44 个路径、74 个 schema、56 个唯一 operationId、全部 `$ref` 可解析**；`'429'` 共 10 处；三个创建端点含 `IdempotencyKey` 参数；`EvidenceCreate` 8 个 strict 分支与 M3 冻结路径未变。 |
 | `docker compose config --quiet` | 通过（exit 0） | 仅静态配置校验，不等于容器运行时通过。 |
-| GitHub Actions | 未运行（不声称通过） | 仅本地提交、未推送。 |
+| GitHub Actions（run #8，`c3b3a47`） | 通过（success） | 全部步骤 success：compose config、Formatting/lint/types、unit、migrate+seed、integration、Playwright install、build、E2E；run #7（`148c446`）曾在 integration 失败（测试硬编码链接），已由 `c3b3a47` 修复。 |
 
 ### M6 测试覆盖摘要
 
@@ -131,11 +131,11 @@
 - **Resend 与 file 捕获差异**：`kind: "notification"` 在 `file` 捕获器中只写 JSON 文件；真实 Resend 的退信/速率限制仅能通过 `last_error` 与日志观测，未做退信回调。
 - **SEO 动态生成**：`/sitemap.xml` 每次请求查询数据库，大表规模下需加缓存或预生成；`robots.txt` 依赖 `APP_URL`，部署时务必配置为真实 https 域名。
 - **聚合映射、并发锁序与中文检索等 M5/M3 风险仍适用**（见上轮记录与 ADR-0005～0007）。
-- **Docker / Resend / 远端 CI**：均未验证；`compose.yaml` 本地默认 `EMAIL_PROVIDER=file` 仅限本地。
+- **Docker / Resend**：仍未验证（远端 CI 已在 run #8 通过）；`compose.yaml` 本地默认 `EMAIL_PROVIDER=file` 仅限本地。
 
 ## Next actions
 
 1. **上线前（C-14）**：起草并评审隐私政策与条款、实现账号/数据导出与删除端点并明确保留期限（`docs/OPERATIONS.md` §7 已列为上线阻断项）；这是部署到公网前的必要步骤。
 2. **部署后验证**：在非生产环境用真实 Resend（或后续 SMTP）验证 outbox 送达与失败重试；配置 `EMAIL_WORKER_TOKEN` 与定时调度（cron/任务计划/宿主 curl）；在存在 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`、`pnpm email:outbox` 与 `/robots.txt`、`/sitemap.xml` 的 `APP_URL` 一致性。
-3. **推送授权**：用户明确同意后再 `git push`，并记录 M2–M6 新 commit 的实际 GitHub Actions 结果；不要移动既有标签。
+3. **推送与 CI（已完成）**：M0–M6 已推送 `origin/main`，GitHub Actions run #8（`c3b3a47`）通过；后续推送仍需用户明确授权，不要移动既有标签。
 4. **后续可选改进（未授权不做）**：通知列表分页、`email_outbox` 保留与归档、outbox 调度内置化（独立 worker 进程或平台定时任务）、邀请/魔法链接走 outbox、`Idempotency-Key` 过期清理、限流滑动窗口。

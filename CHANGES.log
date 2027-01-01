@@ -243,3 +243,12 @@
   - OpenAPI：PyYAML 解析成功，version 1.5.0，44 个路径、74 个 schema、56 个唯一 operationId，全部 $ref 可解析，'429' 10 处，三个创建端点含 IdempotencyKey 参数
   - 未验证：C-14 合规、Docker 容器运行时（daemon 不可用，仅 docker compose config --quiet 通过）、真实 Resend 投递、GitHub Actions（M2–M6 均只本地提交未 push）
   - 仅本地 Conventional Commit，未执行 git push
+
+[2027-01-01] 推送 M2–M6 到远端并修复 CI 断言
+
+  - 经用户授权执行 git push origin main：b9347c6..c3b3a47（M2–M6 + 测试修复）
+  - GitHub Actions run #7（148c446）在 integration 失败：m6 集成测试硬编码 http://localhost:3000，CI 设置 APP_URL=http://127.0.0.1:3000
+  - 修复：tests/integration/m6-release-readiness.test.ts 改用 getAppUrl() 推导通知邮件链接（c3b3a47）
+  - 本地验证：APP_URL=http://127.0.0.1:3000 下 m6 集成测试 6/6 通过；prettier/tsc/eslint 与完整 integration 通过
+  - GitHub Actions run #8（c3b3a47）：全部步骤 success（质量门、unit、migrate+seed、integration、build、E2E）
+  - 文档同步：IMPLEMENTATION_STATUS / HANDOFF / AGENTS / README / IMPLEMENTATION_PLAN 更新推送与 CI 结果
