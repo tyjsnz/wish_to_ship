@@ -13,6 +13,7 @@ import { POST as decideRoute } from "@/app/api/v1/briefs/[briefId]/applications/
 import { POST as submitDeliveryRoute } from "@/app/api/v1/build-projects/[projectId]/deliveries/route";
 import { POST as reviewDeliveryRoute } from "@/app/api/v1/deliveries/[deliveryId]/review/route";
 import { POST as submitFeedbackRoute } from "@/app/api/v1/deliveries/[deliveryId]/feedback/route";
+import { getAppUrl } from "@/lib/config/site";
 import { getPrismaClient, disconnectPrisma } from "@/lib/db/prisma";
 import {
   RATE_LIMITS,
@@ -392,7 +393,7 @@ describe("M6 notification email outbox", () => {
     expect(row.recipientEmail).toBe(tester.email);
     expect(row.subject).toContain("[Wish to Ship]");
     expect(row.bodyText).toContain(wish.title);
-    expect(row.bodyText).toContain(`${BASE}/notifications`);
+    expect(row.bodyText).toContain(`${getAppUrl()}/notifications`);
     expect(row.bodyText).not.toContain(tester.email);
     expect(row.dedupeKey).toBe(`notification:${row.dedupeKey.split(":")[1]}`);
 
