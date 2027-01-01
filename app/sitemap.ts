@@ -17,6 +17,10 @@ const PUBLIC_STATIC_PATHS: Array<{
   { path: "/validated", priority: 0.7, changeFrequency: "daily" },
   { path: "/build-opportunities", priority: 0.8, changeFrequency: "daily" },
   { path: "/shipped", priority: 0.7, changeFrequency: "daily" },
+  // 2027-01-01 C-14 (ADR-0009 §1.2): public legal pages.
+  { path: "/privacy", priority: 0.4, changeFrequency: "weekly" as const },
+  { path: "/terms", priority: 0.4, changeFrequency: "weekly" as const },
+  { path: "/guidelines", priority: 0.4, changeFrequency: "weekly" as const },
 ];
 
 const PER_SECTION_LIMIT = 5000;

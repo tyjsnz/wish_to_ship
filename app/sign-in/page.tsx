@@ -103,6 +103,23 @@ export default async function SignInPage({
               initialNotice={initialNotice}
             />
           </div>
+          <p className="mt-5 text-xs leading-6 text-muted">
+            登录或继续使用即表示你已阅读并同意{" "}
+            <Link
+              href="/terms"
+              className="font-semibold text-green underline underline-offset-2 hover:text-[#0f5a42]"
+            >
+              《服务条款》
+            </Link>{" "}
+            与{" "}
+            <Link
+              href="/privacy"
+              className="font-semibold text-green underline underline-offset-2 hover:text-[#0f5a42]"
+            >
+              《隐私政策》
+            </Link>
+            。
+          </p>
           <Link
             href="/"
             className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-green hover:underline"

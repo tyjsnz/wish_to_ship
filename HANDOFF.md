@@ -4,20 +4,20 @@
 
 - 仓库：<https://github.com/tyjsnz/wish_to_ship>
 - 分支：`main`
-- 最近交接日期：2027-01-01（M6 交接；M5 交接：2026-12-31；M4、M3、M2 交接：2026-12-31；M1 交接：2026-12-21）
-- 当前检查点：**M6 发布准备与加固（邮件 outbox、限流/幂等加固、SEO/noindex/可访问性、运维文档）已实现且本地关口全部通过；不含 C-14 合规**
-- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；GitHub Actions run #7（`148c446`）在 integration 失败（测试硬编码 `http://localhost:3000` vs CI `APP_URL=http://127.0.0.1:3000`），修复后 run #8（`c3b3a47`）全部通过。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
+- 最近交接日期：2027-01-01（C-14 上线合规交接；M6 交接：2027-01-01；M5 交接：2026-12-31；M4、M3、M2 交接：2026-12-31；M1 交接：2026-12-21）
+- 当前检查点：**C-14 上线合规（隐私政策/服务条款/内容与社区规范三页、全站入口与 SEO、账号数据导出与注销/匿名化、保留期限清理）已实现且本地关口全部通过**
+- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；C-14 提交仅本地（未获推送授权，待用户确认后推送并记录 Actions 结果）；GitHub Actions run #8（`c3b3a47`）通过。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
 - 最新测试/风险明细：`docs/IMPLEMENTATION_STATUS.md`
 
-> 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准；M6 实现裁决见 `docs/adr/0008-m6-release-readiness.md`（M5 见 `0007`，M4 见 `0006`，M3 见 `0005`，M2 见 `0004`，M1 见 `0003`）。
+> 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准；C-14 实现裁决见 `docs/adr/0009-c14-launch-compliance.md`（M6 见 `0008`，M5 见 `0007`，M4 见 `0006`，M3 见 `0005`，M2 见 `0004`，M1 见 `0003`）。
 
 ## 1. 新机器/新会话上的第一步
 
 1. 克隆仓库到纯英文短路径；若在原机器续作，先 `git status --short` 与 `git log --oneline -5` 核对本地提交与未提交改动。
-2. 阅读 `AGENTS.md`、本文、`docs/IMPLEMENTATION_STATUS.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/OPERATIONS.md`、`docs/adr/0001`、`0003`、`0004`、`0005`、`0006`、`0007`、`0008`。
-3. 按下面 Windows 步骤配置环境、应用迁移（M0 → M6 共 8 条）并执行检查。
-4. **M0–M6 已按已接受 ADR 全部实现。** 下一步是上线前工作（C-14 合规：隐私政策、条款、数据导出/删除与保留期限）与部署后验证（真实 Resend/SMTP 投递、容器运行时、outbox 定时触发）；没有用户明确授权，不要顺手做 P1/P2（支付、托管、AI、公开开发者信用分等），也不要修改已冻结的 M0–M6 业务口径。
-5. 若用户授权处理 C-14 或新增范围：先冻结范围与契约（列出文件/迁移/测试计划），再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。
+2. 阅读 `AGENTS.md`、本文、`docs/IMPLEMENTATION_STATUS.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/OPERATIONS.md`、`docs/adr/0001`、`0003`、`0004`、`0005`、`0006`、`0007`、`0008`、`0009`。
+3. 按下面 Windows 步骤配置环境、应用迁移（M0 → M6 共 8 条；C-14 无迁移）并执行检查。
+4. **M0–M6 与 C-14 已按已接受 ADR 全部实现。** 下一步是上线前部署工作（法务复核法律文本、真实 Resend/SMTP 投递、容器运行时、outbox 与 retention 定时调度、`APP_URL` 生产域名、备份演练、备案）；没有用户明确授权，不要顺手做 P1/P2（支付、托管、AI、公开开发者信用分等），也不要修改已冻结的 M0–M6/C-14 业务口径。
+5. 若用户授权新增范围：先冻结范围与契约（列出文件/迁移/测试计划），再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。
 6. 在用户已明确授权的范围内，Agent 可自行确认实现内技术选择、运行检查与修复失败；但必须报告偏差，不能修改产品规则、验收标准来让测试通过。
 7. 未经用户确认**绝不 `git push`**；也不要停止或重启无关本机进程。
 
@@ -115,16 +115,30 @@ Auth.js v5 beta 数据库会话 + 邮箱魔法链接；`auth_*` 四表 + `app_us
 - **测试**：新增 `tests/unit/m6-release-readiness.test.ts`（12 用例：模板/目标路径/截断、退避与封顶、错误脱敏、dedupe key、8 条限流策略与桶 key、429 错误、`getAppUrl`）；新增 `tests/integration/m6-release-readiness.test.ts`（6 用例：outbox 入队/送达/重试到 `failed`/跳过无邮箱与已删用户/内部路由 404·401·200/限流 429 零副作用/三端点幂等重放·冲突·非法 key）；新增 `tests/e2e/m6-release-readiness.spec.ts`（4 用例：`robots.txt`、`sitemap.xml`、公开页无 `noindex` 与 `noindex` 页、390px 无横向溢出、`aria-current`、匿名内部路由 401）；`tests/support/integration-fixtures.ts` 与 `m1`/`m2`/`m3`/`m4`/`m5` E2E 的 `afterAll` 补齐 `email_outbox` 与 `rate_limit_counters` 清理（m4/m5 另按 `entityId` 清理系统 actor 的 `wish.transitioned` 审计）；`vitest.config.ts` 增加 `fileParallelism: false`；`playwright.config.ts` 为 E2E 服务设置测试用 `EMAIL_WORKER_TOKEN`。
 - **实测（本地最终代码）**：prettier `--check .` 通过；`eslint . --max-warnings=0` 0 warning；`tsc --noEmit` 0 错误；`vitest run tests/unit` **17 文件 123 测试**；真实 PG `vitest run tests/integration` **14 文件 64 测试**；`next build` exit 0（含 `/api/internal/email-outbox/process`、`/robots.txt`、`/sitemap.xml`）；`E2E_PORT=3100 ... test:e2e --trace=off --workers=4` **19 个 Chromium 测试全部通过（20.5s，最终回归）**；fresh 空临时库 `migrate deploy`（**8 条迁移**）+ `seed`×2 通过（0 业务行、10 类别；验证 M6 列/9 条 CHECK/4 个 `email_outbox` 索引、dedupe 唯一性拒绝、`sent` 无 `sent_at` 被 CHECK 拒绝、`rate_limit_counters` upsert 到 2；临时库已删）；主库业务表与 `email_outbox`/`notifications` 为 0，清理了 3 行孤儿 `rate_limit_counters`（`audit_logs=12` 为只追加历史遗留行，未删）；OpenAPI 1.5.0 PyYAML 与契约校验通过；`docker compose config --quiet` 通过。
 
+### 已完成：C-14 上线合规（本次，2027-01-01）
+
+- 范围与裁决：`docs/adr/0009-c14-launch-compliance.md`（已接受 2027-01-01）、`docs/c14-implementation-plan.md`。用户确认范围“完整 C-14”与运营主体“个人 · tyjsnz · tyjsnz@gmail.com”（适用中华人民共和国法律，不含中国香港、中国澳门和中国台湾地区法律；生效日期 2027-01-01）。**无新迁移、无 Prisma schema 变更**。
+- **法律文本（单一来源）**：`lib/legal/documents.ts`（`LEGAL_VERSION="1.0"`、`LEGAL_EFFECTIVE_DATE="2027-01-01"`、运营方/角色/联系邮箱/管辖）；`app/privacy/page.tsx`（12 节，含保留期限表）、`app/terms/page.tsx`（13 节）、`app/guidelines/page.tsx`（6 节，含“证据不是投票”）；`components/legal/legal-document.tsx` 统一版式与版本信息。运营方/邮箱/生效日期等变更只改常量与正文。
+- **全站入口与 SEO**：`SiteFooter` 增加 `nav[aria-label="法律与规则"]` 三页链接；`SiteHeader` 桌面登录导航与移动端增加 `/account`（“账号”/“账号与数据”），徽标改为 `C-14 · 上线合规`；`/sign-in` 增加同意条款提示，`/submit` 增加隐私政策与社区规范链接；`app/sitemap.ts` 加入 `/privacy` `/terms` `/guidelines`（priority 0.4, weekly）；`app/robots.ts` disallow 增加 `/account`。
+- **账号数据导出**：`GET /api/v1/account/export`（`modules/account/export-service.ts`、`app/api/v1/account/export/route.ts`）：需登录；事务内 `enforceRateLimit(account.export, 5/h)`；写审计 `account.data_exported`（`entityType:"account"`，`changeSummary {formatVersion:"1.0"}`）；返回 `wish-to-ship-export-<YYYY-MM-DD>.json` 附件（`Cache-Control: no-store`），含 `formatVersion`、`exportedAt`、`account`、`workspaces{memberships,owned}`、`wishes`、`evidence`、`assessments`、`briefs`、`briefVersions`、`applications`、`projects`、`projectUpdates`、`deliveries`、`deliveryReviews`、`feedback`、`testerAuthorizations`、`notifications`、`emailOutbox`、`auditEvents`；仅本人数据，不含他人信息/内容、`authSubject`、会话、限流计数、幂等 `keyHash`。
+- **账号注销（匿名化）**：`POST /api/v1/account/delete`（`modules/account/deletion-service.ts`、`modules/account/validation.ts`、路由）：严格 `{confirmEmail}`（trim、3–320、`z.email`），与当前邮箱大小写不敏感不匹配 → 400 `VALIDATION_ERROR`（`fields.confirmEmail`）；仍为含其他成员的工作区 owner → 409 `ACCOUNT_DELETION_BLOCKED`（`details.workspaces:[{slug,name}]`），仅自己为成员不阻塞；再 `enforceRateLimit(account.delete, 3/h)`；撤销其发出的 pending 邀请；删除其实名下的 memberships、notifications、email outbox、idempotency keys、Auth.js session/account 与 verificationToken；Auth.js `user` 清空 email/name/image/emailVerified；`app_users` 匿名化为 `deleted+<uuid>@deleted.invalid`、`已注销用户`、`displayName`/`avatarUrl`/`bio` 清空、`isPlatformModerator=false`、`deletedAt=now`；业务内容保留并归属 tombstone；审计 `account.deleted` 不存原邮箱；返回 `{deleted:true}`。原邮箱可重新注册全新账号。
+- **保留期限与清理**：`lib/legal/retention.ts`（`RETENTION_DAYS = {notifications:90, emailOutbox:30, idempotencyKeys:30, rateLimitCounters:1, auditLogs:730}`、`retentionCutoff`）；`modules/ops/retention-service.ts` 的 `runRetentionCleanup({now?})` 单事务删除过期通知、`sent|failed` outbox（`pending` 永不清理）、幂等键、限流计数（`window_start`）与审计日志，返回 `{deleted, cutoffAt}`；内部路由 `POST /api/internal/retention/cleanup` 与 outbox worker 共用 `lib/http/worker-auth.ts`（无 token → 404，缺/错 `x-worker-token` → 401 `WORKER_UNAUTHORIZED`，异常 503 `RETENTION_CLEANUP_UNAVAILABLE`，`cache-control: no-store`）；脚本 `scripts/run-retention-cleanup.mjs`（`pnpm retention:cleanup`）。outbox 路由改用同一 helper，行为不变。
+- **限流/审计/前端**：`RATE_LIMITS` 增加 `account.export` 5/h 与 `account.delete` 3/h（共 10 条，前 8 条不变）；`AuditEntityType` 增加 `"account"`；`app/account/page.tsx`（未登录 `redirect('/sign-in?callbackUrl=%2Faccount')`，`noindex`）与 `components/account/account-data-panel.tsx`（导出下载、注销表单、409 时列出阻塞工作区链接）。
+- **文档与契约**：`api/openapi.yaml` 升至 **1.6.0**（46 路径 / 77 schema / 58 操作，新增 `/account/export`、`/account/delete` 与 `AccountDeletionRequest`/`AccountDeletionResponse`/`AccountExport`，补充 C-14 说明与 10 条限流口径）；`db/schema.sql` 追加 C-14 说明（无表变更）；`docs/OPERATIONS.md` 增加 §3.4 保留期限与清理、共享 `EMAIL_WORKER_TOKEN`、保留期限表与 §7 上线检查；`.env.example`/`ops/.env.example`/`compose.yaml` 注释同步。
+- **测试**：新增 `tests/unit/c14-compliance.test.ts`（4 组 8 用例：法律元数据/生效日期、保留天数与 cutoff、账号限流策略、`accountDeleteInputSchema`）；新增 `tests/integration/c14-compliance.test.ts`（8 用例：导出仅本人数据+附件头+审计+限流 5/h、401；注销邮箱不匹配 400、共享工作区 owner 409、注销后匿名化/凭据清除/邀请撤销/内容保留/旧邮箱可重新注册/原账号导出 401/限流 3/h；保留清理按期限删除并保留新行与 pending、内部路由 404/401/200 与 outbox worker 回归）；新增 `tests/e2e/c14-legal.spec.ts`（5 用例：三页内容/元数据/canonical/可访问性、页脚与登录页入口与跳转、robots/sitemap、`/account` 未登录跳转与 noindex、390px 无横向溢出、匿名内部 retention 路由 401）；`public-shell.spec.ts` 徽标断言更新；`tests/support/integration-fixtures.ts` 清理随测试需求删除的系统 actor 审计行（防止孤儿）。
+- **实测（本地最终代码）**：prettier `--check .` 通过；`eslint . --max-warnings=0` 0 warning；`tsc --noEmit` 0 错误；`vitest run tests/unit` **18 文件 130 测试**；真实 PG `vitest run tests/integration` **15 文件 72 测试**；`next build` exit 0（含 `/privacy` `/terms` `/guidelines` `/account` 与 `/api/v1/account/*`、`/api/internal/retention/cleanup`）；`E2E_PORT=3100 ... test:e2e --trace=off --workers=4` **24 个 Chromium 测试全部通过（26.6s）**；OpenAPI 1.6.0 PyYAML 通过（`$ref` 全部可解析）；`docker compose config --quiet` 通过；主库残留检查 `app_users=1`（真实账户）、`wishes=1`（真实需求）、`rate_limit_counters`/`notifications`/`email_outbox`/`idempotency_keys`=0、`audit_logs=14`（1 条真实 `wish.created` + 13 条历史遗留孤儿，保留未删）。
+
 ### 未完成 / 不要误以为已存在
 
-- **C-14 未实现（上线阻断项）**：隐私政策、服务条款、账号/数据导出与删除端点、数据保留期限与法务审查（按用户确认的 M6 范围 B 排除，见 `docs/OPERATIONS.md` §7）。上线前必须补齐。
-- **outbox 需要外部调度**：没有常驻 worker 或进程内定时器；部署方必须配置 cron / Windows 任务计划 / 宿主 curl 调用 `POST /api/internal/email-outbox/process`（并设置 `EMAIL_WORKER_TOKEN`），否则通知邮件停留在 `pending`（站内通知不受影响）。
-- **M6 已知边界**：outbox 仅覆盖 6 类业务通知（魔法链接/邀请同步发送）；通知列表无分页；`email_outbox` 无自动归档/保留策略；限流为按 actor 固定窗口（非 IP/非滑动窗口）；`idempotency_keys` 无 TTL 清理；`/sitemap.xml` 动态生成无缓存；内部路由仅共享 token 保护。
+- **C-14 工程项已实现**，但上线前仍需部署方完成：**法律文本复核**（当前为工程初稿，运营方 `tyjsnz`、联系邮箱 `tyjsnz@gmail.com`、生效日期 2027-01-01，修改需同步 `lib/legal/documents.ts` 与 `RETENTION_DAYS`）；**调度配置**（outbox 每分钟 + retention 每日，并设置高熵 `EMAIL_WORKER_TOKEN`）；**真实邮件通道**（Resend/SPF/DKIM/DMARC 与投递测试）；**容器运行时补验**；**生产 https `APP_URL`/`AUTH_URL`、备份演练、ICP/公安备案评估**。
+- **outbox 与 retention 均需外部调度**：没有常驻 worker 或进程内定时器；部署方必须配置 cron / Windows 任务计划 / 宿主 curl 调用 `POST /api/internal/email-outbox/process` 与 `POST /api/internal/retention/cleanup`（或每日 `pnpm retention:cleanup`），否则通知邮件停留在 `pending`、到期数据不会自动清理。
+- **C-14 已知边界**：注销保留 authored 内容并匿名化归属（不提供逐条内容删除）；原邮箱重新注册为新账号；`/account` 仅自助导出/注销，无管理员代操作；法律文本为中文单语；无删除受理 SLA 与数据保留可配置项（改期限需改常量并重新部署）。
+- **M6 已知边界**：outbox 仅覆盖 6 类业务通知（魔法链接/邀请同步发送）；通知列表无分页；限流为按 actor 固定窗口（非 IP/非滑动窗口）；`/sitemap.xml` 动态生成无缓存；内部路由仅共享 token 保护。
 - **M5 已知边界**：`adopted` 只能由经理手动转换，接受交付永不自动采用；仅最新交付可审核/可提交反馈；同一交付同一提交者仅一条有效反馈；测试者授权仅限 `build_ready|building|shipped|adopted` 且未归档的需求；撤回授权不追溯反馈；`adopted` 后不因新交付自动变化（仅反馈撤回回退或手动归档）；承接申请 `withdrawn` 无接口；Brief 50 版本上限无压缩接口。
 - **Docker/Compose 运行时未验证**（daemon 不可用，仅 config 校验）。
 - **Resend 真实投递未验证**；无生产 Key；本地使用 `EMAIL_PROVIDER=file` 捕获与内存 provider 集成测试。
-- **远端 CI 已通过**：M2–M6 已推送，GitHub Actions run #8（`c3b3a47`）success；run #7（`148c446`）曾因集成测试硬编码链接与 CI `APP_URL` 不一致失败，已在 `c3b3a47` 修复。
-- **验收边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖；M6 未改业务口径）。
+- **远端 CI**：M2–M6 已推送，GitHub Actions run #8（`c3b3a47`）success；C-14 提交仅本地，推送需用户明确授权。
+- **验收边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖；C-14 未改业务口径）。
 - `.env`、`.tmp`、数据库数据、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器/报告不进 Git。
 
 ## 4. Windows（无 Docker）配置步骤
@@ -148,7 +162,8 @@ Copy-Item .env.example .env
 # DATABASE_URL=postgresql://wishship:wishship_dev_password@localhost:5432/wishship?schema=public
 # EMAIL_PROVIDER=file
 # EMAIL_CAPTURE_DIR=.tmp/mail
-# M6 可选：内部 outbox 路由令牌（至少 16 字符；未配置则 POST /api/internal/email-outbox/process 返回 404）
+# M6/C-14 可选：内部路由令牌（至少 16 字符；未配置则 /api/internal/email-outbox/process
+# 与 /api/internal/retention/cleanup 均返回 404）
 # EMAIL_WORKER_TOKEN=<至少 16 字符的随机值>
 ```
 
@@ -195,12 +210,13 @@ $env:E2E_PORT='3100'; pnpm test:e2e          # 3000 被占用时
 - 集成/E2E 会创建 `@example.test` 测试身份并在 `afterAll` 清理（先删 `email_outbox`、`notifications`、`adoption_feedback`、`build_updates`、`deliveries`、`tester_authorizations`，再删 `build_project_status_history`/`build_projects`/`build_applications`/`brief_versions`/`briefs`/`evidence`/`opportunity_assessments`/`wish_status_history`/`audit_logs`（含 actor 为 null 的系统 `wish.transitioned`，按 `entityId` 匹配）/`idempotency_keys`，再删 `wishes`/`workspaces`/`app_users`/`auth_users`，并删除 `rate_limit_counters` 中属于这些测试 actor 的桶）；失败中断可能残留，可按 `@example.test` 后缀核对后事务清理，不删除非测试数据。若发现孤儿 `rate_limit_counters`（`split_part(bucket_key, ':', 2)` 不在 `app_users`），可安全删除该计数行。
 - 本机环境偏差（仅本机）：默认 `node` 版本不合规 → 用 Node 22.23.4；pnpm 不可直接执行 → 经 `node .tmp/tooling/pnpm11-tool/node_modules/pnpm/bin/pnpm.mjs`；项目根低完整性标签导致目录内 `.exe` 无法执行 → 仅对 `.tmp/playwright-browsers`、Prisma engines、esbuild、`.tmp/tooling/pg17`、`.tmp/bin` 执行过 `icacls /setintegritylevel M /T`（不改项目根 ACL）。详见 `docs/IMPLEMENTATION_STATUS.md`。
 
-## 5. 代码地图与边界（M0–M6 当前）
+## 5. 代码地图与边界（M0–M6 + C-14 当前）
 
 ```text
 app/
   api/auth/[...nextauth]/route.ts          Auth.js handlers
   api/internal/email-outbox/process/route.ts  M6 内部 outbox 处理（x-worker-token，独立于 /api/v1）
+  api/internal/retention/cleanup/route.ts  C-14 保留期限清理（同一 token，独立于 /api/v1）
   api/v1/workspaces/...                    M1 REST（工作区/成员/邀请/转移）
   api/v1/workspace-invitations/[token]/accept/route.ts
   api/v1/public/wish-categories|wishes|wishes/[slug]/    M2 公开读取
@@ -225,7 +241,9 @@ app/
   api/v1/wishes/[wishId]/testers/route.ts 与 [testerId]/revoke/route.ts  M5 测试者授权/撤回
   api/v1/public/shipped/route.ts 与 [slug]/route.ts  M5 公开已采用案例（匿名）
   api/v1/notifications/route.ts 与 [notificationId]/read/route.ts  M5 站内通知
-  robots.ts / sitemap.ts                   M6 动态 robots.txt 与 sitemap.xml
+  api/v1/account/export/route.ts           C-14 账号数据导出（GET，JSON 附件）
+  api/v1/account/delete/route.ts           C-14 账号注销/匿名化（POST，strict confirmEmail）
+  robots.ts / sitemap.ts                   M6/C-14 动态 robots.txt 与 sitemap.xml（含三个法律页）
   page.tsx / discover/page.tsx / wishes/[slug]/page.tsx  公开页面（force-dynamic）
   submit/page.tsx / wishes/page.tsx / wishes/edit/[wishId]/page.tsx  私有页面（含 Brief/申请审批/测试者面板）
   build-opportunities/page.tsx 与 [briefId]/page.tsx     公开机会列表/详情
@@ -233,9 +251,13 @@ app/
   feedback/[deliveryId]/page.tsx                         试用反馈页
   shipped/page.tsx 与 shipped/[slug]/page.tsx            公开已采用案例列表/详情
   notifications/page.tsx                                 站内通知
+  privacy/page.tsx、terms/page.tsx、guidelines/page.tsx  C-14 法律页面（中文正文、canonical、force-dynamic）
+  account/page.tsx                                       C-14 账号与数据（未登录跳 /sign-in?callbackUrl=%2Faccount，noindex）
   moderation/page.tsx / moderation/wishes/[wishId]/page.tsx  审核员页面
   validated/ / sign-in/、workspaces/、invitations/         M3 真实列表；M1 页面
 components/
+  legal/legal-document.tsx                 C-14 法律页统一版式（标题/版本/生效日期/运营方/联系邮箱/相关文档）
+  account/account-data-panel.tsx           C-14 导出下载与注销表单（409 时列出阻塞工作区）
   wish/  wish-card、public-wish-content-view、wish-form、visibility-actions、
          archive-wish-button、wish-evidence-panel、evidence-summary-panel、
          public-wish-participation、wish-governance-panel、status-history-list、wish-brief-panel
@@ -244,7 +266,9 @@ components/
   notifications/ notification-list
   layout/、ui/、auth/、workspace/          壳、按钮/表单/Badge/Notice、成员管理
 modules/
-  auth/ access/ audit/                      Actor、角色策略、writeAudit（entityType 含 wish/evidence/opportunity_assessment/brief/build_application/build_project/wish_tester_authorization/delivery/adoption_feedback）
+  auth/ access/ audit/                      Actor、角色策略、writeAudit（entityType 含 wish/evidence/opportunity_assessment/brief/build_application/build_project/wish_tester_authorization/delivery/adoption_feedback/account）
+  account/                                  C-14 账号导出/注销服务与 strict 校验
+  ops/retention-service.ts                  C-14 保留期限清理（runRetentionCleanup）
   wish/    constants/errors/validation/dto + application（policy、access、wish-queries、wish-service、
            transition-policy、wish-transition-service、readiness-policy、governance-access、moderation-queries、state-mapping）
   evidence/  constants/errors/validation/policy/dto + application（queries、service、evidence-summary）
@@ -254,12 +278,13 @@ modules/
   feedback/ constants/errors/validation/dto + application（tester-service、feedback-service、adoption-policy、shipped-service）
   notification/ constants、email-template、outbox-service、service（站内通知写入/列表/已读 + M6 邮件 outbox 入队/处理）
   workspace/                                工作区/成员/邀请服务
-lib/ http/（route、csrf、body、validation、client、errors、rate-limit）、auth/、providers/email/、config/env.ts、config/site.ts（getAppUrl/absoluteUrl）
-prisma/ schema.prisma + migrations（M0–M6 共 8 条）
-scripts/ set-moderator.mjs（平台审核员授权）、process-email-outbox.mjs（M6 outbox 触发脚本，`pnpm email:outbox`）
-tests/  unit 17/123、integration 14/64、e2e 19
-docs/adr/ 0003(M1)、0004(M2)、0005(M3)、0006(M4)、0007(M5)、0008(M6)
-docs/OPERATIONS.md   M6 运维手册（备份恢复、outbox 调度、失败重查、C-14 上线阻断项）
+lib/ http/（route、csrf、body、validation、client、errors、rate-limit、worker-auth）、auth/、providers/email/、legal/（documents.ts 法律文本常量、retention.ts 保留期限）、config/env.ts、config/site.ts（getAppUrl/absoluteUrl）
+prisma/ schema.prisma + migrations（M0–M6 共 8 条；C-14 无新迁移）
+scripts/ set-moderator.mjs（平台审核员授权）、process-email-outbox.mjs（M6 outbox 触发脚本，`pnpm email:outbox`）、run-retention-cleanup.mjs（C-14，`pnpm retention:cleanup`）
+tests/  unit 18/130、integration 15/72、e2e 24
+docs/adr/ 0003(M1)、0004(M2)、0005(M3)、0006(M4)、0007(M5)、0008(M6)、0009(C-14)
+docs/OPERATIONS.md   M0–M6 + C-14 运维手册（备份恢复、outbox 调度、保留清理、上线检查）
+docs/c14-implementation-plan.md   C-14 实施计划与文件清单
 ```
 
 关键约束：
@@ -269,17 +294,19 @@ docs/OPERATIONS.md   M6 运维手册（备份恢复、outbox 调度、失败重�
 - 证据/评估/流转的权限矩阵见 ADR-0005；Brief/申请权限见 ADR-0006；测试者授权、反馈与采用、交付审核与公开 Shipped 口径见 ADR-0007（均仅需求经理；平台 Moderator 不管理 Brief/申请/测试者/交付审核）；M6 的 outbox 事件/模板/重试/限流策略/幂等范围/SEO 口径见 ADR-0008。
 - 状态只能走 `POST /transition`（及保持 M2 行为的 `/archive`）；`building` 仅由接受申请触发，`building ↔ shipped` 由交付提交/审核聚合，`adopted` 仅经理从 `shipped` 手动转换，`adopted → shipped` 仅由撤回最后一条有效正向反馈触发；不开放任意 `status` PATCH。
 - 邮件 outbox 只由 `createNotifications` 在业务事务内入队，只由 `POST /api/internal/email-outbox/process` 处理；魔法链接与工作区邀请继续同步发送，不要把它们改成走 outbox 而未更新 ADR 与测试。
-- 限流统一走 `lib/http/rate-limit.ts` 的 `RATE_LIMITS` + `enforceRateLimit(tx, actor, policy)`（事务内、写入前）；新增写端点须同时评估限流/幂等并更新 OpenAPI 的 `429` 与测试。
-- `audit_logs` 为私有表，不提供公共 API；`db/schema.sql` 是参考 SQL 不是运行时迁移；`api/openapi.yaml` 冻结 M1–M6（1.5.0），无遗留 UNIMPLEMENTED 草案。
+- 限流统一走 `lib/http/rate-limit.ts` 的 `RATE_LIMITS` + `enforceRateLimit(tx, actor, policy)`（事务内、写入前）；C-14 增加 `account.export`（5/h）与 `account.delete`（3/h），共 10 条；新增写端点须同时评估限流/幂等并更新 OpenAPI 的 `429` 与测试。
+- C-14 口径见 ADR-0009：法律文本常量只在 `lib/legal/documents.ts`，保留期限只在 `lib/legal/retention.ts`（页面、`docs/OPERATIONS.md` 与测试须一致）；导出/注销必须审计（`account.data_exported`/`account.deleted`），审计不存原邮箱；导出不返回他人信息、`authSubject`、会话、限流计数、幂等哈希；注销保留业务内容并匿名化归属；内部 retention 路由与 outbox 路由共用 `EMAIL_WORKER_TOKEN`（未配置 404、错 token 401）。
+- `audit_logs` 为私有表，不提供公共 API；`db/schema.sql` 是参考 SQL 不是运行时迁移；`api/openapi.yaml` 冻结 M0–M6 与 C-14（1.6.0），无遗留 UNIMPLEMENTED 草案。
 
-## 6. 下一步：上线前 C-14 与部署验证（M6 已完成）
+## 6. 下一步：上线前部署与法务复核（C-14 工程已完成）
 
-M0–M6 已按已接受 ADR 全部实现并通过本地关口。后续工作在用户明确授权后进行，优先级：
+M0–M6 与 C-14 已按已接受 ADR 全部实现并通过本地关口。后续工作在用户明确授权后进行，优先级：
 
-1. **C-14 上线阻断项**（`docs/OPERATIONS.md` §7）：隐私政策与条款、数据导出/删除端点、数据保留期限与法务审查。
-2. **部署后验证**：真实 Resend/SMTP 投递与退信观测；配置 `EMAIL_WORKER_TOKEN` 与 outbox 定时调度（cron/Windows 任务计划/宿主 curl）；在有 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`；确认 `APP_URL` 使 `/robots.txt` 与 `/sitemap.xml` 输出生产域名。
-3. **推送授权**：用户确认后再 `git push` 并记录 M2–M6 的实际 Actions 结果；不要移动既有标签。
-4. **可选改进（未授权不做）**：通知分页、`email_outbox` 归档与保留策略、独立 outbox worker/内置调度、`idempotency_keys` TTL 清理、限流滑动窗口、邀请/魔法链接走 outbox。
+1. **法律文本复核**：由运营方/法务复核 `/privacy`、`/terms`、`/guidelines`（运营方 `tyjsnz`、`tyjsnz@gmail.com`、生效日期 2027-01-01、中华人民共和国法律）；如需调整，改 `lib/legal/documents.ts`、页面正文、`RETENTION_DAYS` 并同步测试。
+2. **调度与凭据**：设置高熵 `EMAIL_WORKER_TOKEN`；配置 outbox 定时触发（每分钟，`POST /api/internal/email-outbox/process`）与 retention 清理（每日，`POST /api/internal/retention/cleanup` 或 `pnpm retention:cleanup`）；真实 Resend/SMTP 投递与退信观测。
+3. **部署验证**：在有 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`；确认生产 https `APP_URL`/`AUTH_URL` 使 `/robots.txt`、`/sitemap.xml`、canonical 与邮件链接输出正确域名；做一次备份还原演练；评估 ICP/公安备案与邮件推送实名/模板审核。
+4. **推送授权**：用户确认后再 `git push` 并记录 C-14 的 Actions 结果；不要移动既有标签。
+5. **可选改进（未授权不做）**：通知分页、`email_outbox` 归档、独立 outbox worker/内置调度、限流滑动窗口、法律文本多语言、注销时逐条内容删除入口。
 
 - 非目标（P1/P2）：支付/托管、AI（仅 Provider 接口后）、公开开发者信用分、企业 SSO 等。
 
@@ -315,12 +342,18 @@ M0–M6 已按已接受 ADR 全部实现并通过本地关口。后续工作在�
 | 限流 429 排查                                                  | 响应含 `details.retryAfterSeconds` 与 `Retry-After`；查 `rate_limit_counters` 对应 `${policy}:${actorId}` 的当前窗口计数；孤儿桶可清理                                                |
 | 幂等重放返回 409 `IDEMPOTENCY_CONFLICT`                        | 同一 `Idempotency-Key` 被用于不同请求体（或不同路径资源）；换新 key 或复用原请求体；非法 key 是 400                                                                                   |
 | 本地集成测试偶发互相干扰                                       | 确认 `vitest.config.ts` 仍为 `fileParallelism: false`（集成测试共享真实库，串行执行）                                                                                                 |
+| 注销返回 409 `ACCOUNT_DELETION_BLOCKED`                        | 当前用户仍是含其他成员的 workspace owner；先转移所有权或移除其他成员（`details.workspaces` 给出 slug/name）                                                                           |
+| 注销返回 400 且 `fields.confirmEmail`                          | 确认邮箱与登录邮箱一致（大小写不敏感，前后空格会被 trim）；只接受 `{confirmEmail}` 严格字段                                                                                           |
+| 注销后原邮箱无法登录                                           | 预期：凭据已删除，请用原邮箱重新注册（全新账号）；旧内容仍归属匿名化的“已注销用户”                                                                                                    |
+| 导出的 JSON 缺少某些数据                                       | 仅导出本人 authored/接收的数据；他人内容、`authSubject`、会话、限流计数、幂等哈希按设计排除                                                                                           |
+| `POST /api/internal/retention/cleanup` 返回 404/401/503        | 404=服务未读到 `EMAIL_WORKER_TOKEN`；401=缺/错 `x-worker-token`；503=`RETENTION_CLEANUP_UNAVAILABLE` 查数据库连接与日志；本机可直接 `pnpm retention:cleanup`                          |
+| 过期数据未清理或邮件一直 `pending`                             | 两者均需外部定时任务：确认已配置 outbox（每分钟）与 retention（每日）调度，或手动 `pnpm email:outbox`/`pnpm retention:cleanup`                                                        |
 
-## 9. 交付前复核清单（M6 本地完成状态）
+## 9. 交付前复核清单（C-14 本地完成状态）
 
-- [x] `git status --short` 仅包含预期源码/测试/文档/迁移/ADR；`.env`、`.tmp`、PG 数据、生成 Prisma、`.next`、报告均被忽略。
+- [x] `git status --short` 仅包含预期源码/测试/文档/契约/ADR；`.env`、`.tmp`、PG 数据、生成 Prisma、`.next`、报告均被忽略。
 - [x] Windows 本机验证：Node 22.23.4 / pnpm 12.4.1（经 node 入口）/ 原生 PostgreSQL 17.12；偏差已记录。
-- [x] M6 实际通过 `prettier --check .`、`eslint . --max-warnings=0`（0 warning）、`tsc --noEmit`（0 错误）、unit 17/123、integration 14/64、`next build` exit 0、Chromium E2E 19 全过（`E2E_PORT=3100 --trace=off --workers=4`，20.5s）、fresh 空库 M0→M6 迁移（8 条）与 `seed`×2、`docker compose config --quiet`；GitHub Actions run #8（`c3b3a47`）全部通过；未验证项（C-14、真实 Resend 投递、Docker 运行时）均如实标注。
-- [x] M6 服务端授权与 PII 边界：内部 outbox 路由无 token 404 / 错 token 401；邮件正文不含反馈正文/他人邮箱/Token；`last_error` 脱敏；sitemap 仅公开实体；限流与幂等拒绝零副作用；重放不重复写审计/通知/outbox；集成覆盖 `tester_authorized` 入队与内存 provider 送达路径及完整失败重试至 `failed`，E2E 覆盖匿名内部路由 401；未改 M0–M5 业务口径、未调用 LLM、未做 C-14。
-- [x] `docs/IMPLEMENTATION_STATUS.md`、`HANDOFF.md`、`AGENTS.md`、`docs/IMPLEMENTATION_PLAN.md`、`README.md`、`CHANGES.log`、`api/openapi.yaml`、`db/schema.sql`、`docs/OPERATIONS.md` 已同步到 M6。
-- [x] M6 与测试修复已推送 `origin/main`（`148c446`、`c3b3a47`），GitHub Actions run #8 `success`；后续推送仍需用户确认。
+- [x] C-14 实际通过 `prettier --check .`、`eslint . --max-warnings=0`（0 warning）、`tsc --noEmit`（0 错误）、unit 18/130、integration 15/72、`next build` exit 0、Chromium E2E 24 全过（`E2E_PORT=3100 --trace=off --workers=4`，26.6s）、OpenAPI 1.6.0 PyYAML/`$ref` 校验、`docker compose config --quiet`；未验证项（真实 Resend 投递、Docker 运行时、法务复核）均如实标注。
+- [x] C-14 服务端授权与隐私边界：导出仅本人数据、加 `no-store` 与附件头并审计；注销严格校验邮箱、共享工作区 owner 409、匿名化不存原邮箱于审计、删除凭据/会话/通知/私有 outbox/幂等键并撤销 pending 邀请、原邮箱可重新注册；retention 路由无 token 404 / 错 token 401；清理保留 pending outbox 与新数据；法律页公开可索引、`/account` noindex 且未登录跳转；未改 M0–M6 业务口径。
+- [x] `docs/IMPLEMENTATION_STATUS.md`、`HANDOFF.md`、`AGENTS.md`、`docs/IMPLEMENTATION_PLAN.md`、`README.md`、`CHANGES.log`、`api/openapi.yaml`、`db/schema.sql`、`docs/OPERATIONS.md`、`docs/adr/0009-c14-launch-compliance.md`、`docs/c14-implementation-plan.md` 已同步到 C-14。
+- [x] C-14 提交在本地 `main`；M2–M6 已推送且 Actions run #8 通过；C-14 推送需用户确认。

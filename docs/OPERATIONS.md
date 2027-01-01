@@ -1,14 +1,16 @@
-# 运维与自部署手册（M6 交付）
+# 运维与自部署手册（M0–M6 + C-14 交付）
 
 - 日期：2027-01-01
-- 适用版本：M0–M6（M6 未包含 C-14 上线合规，见 §7）
-- 相关文档：`HANDOFF.md`、`README.md`、`docs/IMPLEMENTATION_STATUS.md`、ADR-0008。
+- 适用版本：M0–M6 + C-14 上线合规（ADR-0009）
+- 相关文档：`HANDOFF.md`、`README.md`、`docs/IMPLEMENTATION_STATUS.md`、ADR-0008、ADR-0009、`docs/c14-implementation-plan.md`。
 
 ## 1. 运行形态
 
 - 单一 Next.js（App Router）进程 + PostgreSQL 17；不依赖独立消息队列、搜索集群或缓存服务。
 - 后台邮件投递使用数据库 outbox（`email_outbox` 表）+ 受保护内部路由 `POST /api/internal/email-outbox/process`，由外部 cron / 计划任务触发；请求路径不等待第三方邮件服务。
+- 保留期限清理使用受保护内部路由 `POST /api/internal/retention/cleanup` 或本机脚本 `pnpm retention:cleanup`，同样由外部定时任务触发（ADR-0009 §1.5）。
 - 登录魔法链接与工作区邀请邮件仍走同步发信（Auth.js / 邀请服务），不经过 outbox。
+- 公开法律页面 `/privacy`、`/terms`、`/guidelines` 与登录后 `/account`（数据导出、账号注销）在 C-14 提供，文本单一来源为 `lib/legal/documents.ts`。
 
 ### 必需环境变量
 
@@ -23,7 +25,7 @@
 | `EMAIL_FROM` | 发件人，需为发信服务商已验证的发件域名 |
 | `EMAIL_CAPTURE_DIR` | `EMAIL_PROVIDER=file` 时捕获目录，默认 `.tmp/mail` |
 | `ALLOW_LOCAL_EMAIL_CAPTURE` | 仅测试/本地：生产模式下使用 `file` 必须显式设为 `true` |
-| `EMAIL_WORKER_TOKEN` | 可选但生产必须设置（≥16 字符）；用于调用 outbox worker 路由。未设置时该路由返回 404，拒绝所有调用 |
+| `EMAIL_WORKER_TOKEN` | 可选但生产必须设置（≥16 字符）；用于调用两个内部路由：outbox worker（`/api/internal/email-outbox/process`）与保留清理（`/api/internal/retention/cleanup`）。未设置时两个路由均返回 404，拒绝所有调用 |
 
 AI/对象存储相关 `LLM_*`、`STORAGE_*` 仍为预留配置，M0–M6 不调用。
 
@@ -109,14 +111,40 @@ SET status = 'pending', attempts = 0, next_attempt_at = NOW(), last_error = NULL
 WHERE status = 'failed';
 ```
 
-- 清理保留：`sent` 记录默认保留 30 天后可清理（按组织保留策略调整）：
+- 清理保留：`sent` / `failed` 记录超过保留期限（默认 30 天）由保留清理服务自动删除（见 §3.4）；`pending` 记录不会被清理。应急手工 SQL：
 
 ```sql
-DELETE FROM email_outbox WHERE status = 'sent' AND sent_at < NOW() - INTERVAL '30 days';
+DELETE FROM email_outbox WHERE status IN ('sent', 'failed') AND updated_at < NOW() - INTERVAL '30 days';
 ```
 
-- worker 每次运行会顺带清理 1 天前的 `rate_limit_counters`（限流固定窗口计数）。
+- worker 每次运行仍会顺带清理 1 天前的 `rate_limit_counters`（限流固定窗口计数）；该清理口径与 §3.4 一致。
 - 健康判断：`SELECT count(*) FROM email_outbox WHERE status='pending' AND next_attempt_at < NOW() - INTERVAL '10 minutes'` 持续大于 0 说明 worker 未运行或发信故障。
+
+### 3.4 保留期限与清理（C-14）
+
+- 保留期限定义在 `lib/legal/retention.ts` 的 `RETENTION_DAYS`（与《隐私政策》第 6 节一致，修改时必须同步页面与文档）：
+
+| 数据 | 保留期限 | 清理条件 |
+| --- | --- | --- |
+| 站内通知 `notifications` | 90 天 | `created_at` 早于截止时间 |
+| 邮件 outbox `email_outbox` | 30 天 | 仅 `sent` / `failed` 且 `updated_at` 早于截止时间；`pending` 永不清理 |
+| 幂等键 `idempotency_keys` | 30 天 | `created_at` 早于截止时间 |
+| 限流计数 `rate_limit_counters` | 1 天 | `window_start` 早于截止时间 |
+| 审计日志 `audit_logs` | 730 天 | `created_at` 早于截止时间 |
+
+- 触发方式（二选一，均需 `EMAIL_WORKER_TOKEN`，路由返回 `{"deleted":{...},"cutoffAt":"..."}`，每次最多 5000 行/表，可重复执行）：
+
+```bash
+# 本机脚本：直接调用数据库清理服务（需 DATABASE_URL），适合 cron/任务计划
+pnpm retention:cleanup
+
+# 或调用内部路由（等价 curl；路由与 outbox worker 共用同一 token）
+curl -fsS -X POST -H "x-worker-token: $EMAIL_WORKER_TOKEN" "$APP_URL/api/internal/retention/cleanup"
+```
+
+- 建议调度：每日一次（低峰期）；`pnpm retention:cleanup` 不依赖应用进程，但需能读取 `.env` 中的 `DATABASE_URL`。
+- 未设置 `EMAIL_WORKER_TOKEN` 时路由返回 404；缺失/错误 token 返回 401 `WORKER_UNAUTHORIZED`；数据库异常返回 503 `RETENTION_CLEANUP_UNAVAILABLE`。
+- 账号注销（`POST /api/v1/account/delete`）即时删除该用户的会话、登录凭据、成员关系、站内通知、私有 outbox 和幂等键，其余 authored 内容保留并归属匿名化用户（`已注销用户`）；审计日志保留并由本清理任务按 730 天期限处理。
 
 ### 3.3 邮件内容与隐私
 
@@ -137,7 +165,7 @@ curl -fsS http://127.0.0.1:3000/health
 
 - `migrate` 服务在应用启动前执行 `pnpm db:migrate:deploy && pnpm db:seed`；应用健康检查为 `/health`。
 - `compose.yaml` 默认 `EMAIL_PROVIDER=file`（本地捕获到 `mail_capture` 卷），**生产必须改为 `resend` 并配置真实 API Key/发件域名**。
-- 在宿主机配置 cron 定时调用 `POST /api/internal/email-outbox/process`（见 §3.1）。
+- 在宿主机配置 cron 定时调用 `POST /api/internal/email-outbox/process`（见 §3.1）与 `POST /api/internal/retention/cleanup`（见 §3.4）。
 
 ### 4.2 原生 Node 部署（Windows/Linux 通用）
 
@@ -172,7 +200,7 @@ pnpm start   # 默认 http://localhost:3000
 1. 备份数据库（§2.1）。
 2. 拉取新代码/镜像并安装依赖。
 3. `pnpm db:migrate:deploy`（确认全部迁移成功）。
-4. `pnpm build` 并重启应用，检查 `/health` 与关键页面（`/`、`/discover`、`/shipped`、登录）。
+4. `pnpm build` 并重启应用，检查 `/health` 与关键页面（`/`、`/discover`、`/shipped`、`/privacy`、`/terms`、`/guidelines`、登录）。
 5. 如回退：先恢复备份，再部署上一版本；不要在未恢复备份的情况下回滚含有新迁移的数据库。
 
 ## 5. 本地开发与验证（摘要）
@@ -185,29 +213,30 @@ E2E_PORT=3100 pnpm test:e2e --trace=off --workers=4
 ```
 
 - 本地登录/邀请邮件在 `.tmp/mail`（JSON 文件），不发送真实邮件。
-- 本地需要触发通知邮件时设置 `EMAIL_WORKER_TOKEN` 后执行 `pnpm email:outbox`，捕获文件同样写入 `.tmp/mail`。
+- 本地需要触发通知邮件时设置 `EMAIL_WORKER_TOKEN` 后执行 `pnpm email:outbox`，捕获文件同样写入 `.tmp/mail`；执行 `pnpm retention:cleanup` 可按 §3.4 保留期限清理本地库。
 - 测试身份使用 `@example.test`，测试清理会删除其数据；不要对真实数据运行集成测试。
 
 ## 6. 限流与幂等（运维视角）
 
-- 固定窗口限流表 `rate_limit_counters`，按 actor 计数；超限返回 HTTP 429 `RATE_LIMITED` 与 `Retry-After`。当前策略见 ADR-0008 §1.2（申请 10/h、交付 10/h、反馈 20/h、进度更新 120/h、测试者授权 60/h、交付审核 120/h、状态转换 120/h、工作区邀请 30/h）。
+- 固定窗口限流表 `rate_limit_counters`，按 actor 计数；超限返回 HTTP 429 `RATE_LIMITED` 与 `Retry-After`。当前 10 条策略：M6 的 8 条（申请 10/h、交付 10/h、反馈 20/h、进度更新 120/h、测试者授权 60/h、交付审核 120/h、状态转换 120/h、工作区邀请 30/h）以及 C-14 的 2 条（账号数据导出 `account.export` 5/h、账号注销 `account.delete` 3/h）。
 - 需要临时放宽/排查时可查询 `SELECT * FROM rate_limit_counters WHERE bucket_key LIKE 'feedback.create:%' ORDER BY window_start DESC;`；不要手工删除正在生效的窗口计数（会绕过限流保护）。
 - 幂等：申请/交付/反馈创建支持可选 `Idempotency-Key`；重放返回原资源，不重复写审计/通知/outbox。客户端超时重试应复用同一个 key。
 
-## 7. 上线前阻断项（C-14，不在 M6 范围）
+## 7. 上线前阻断项与上线检查（C-14 已交付部分）
 
-以下事项未在 M6 实现，正式对外上线前必须由产品/法务裁决并完成，不得在页面或协议中承诺尚未实现的能力：
+C-14 工程实现已补齐以下事项（ADR-0009）：隐私政策/服务条款/内容与社区规范三页及全站入口与 SEO、`/account` 页、账号数据导出（JSON）、账号注销（匿名化）、保留期限与清理路由/脚本、对应限流与测试。正式对外上线前仍需部署方完成：
 
-- 隐私政策与服务条款页面/内容及生效方式。
-- 用户数据导出接口、账号/数据删除（或匿名化）端点与保留期限、删除受理 SLA。
-- 数据保留策略（含 `audit_logs`、`notifications`、`email_outbox`、`rate_limit_counters` 的清理/归档周期）。
-- 真实邮件通道（Resend 或等价服务）生产凭据、发件域名 SPF/DKIM/DMARC 验证与投递测试。
-- 容器运行时（`docker compose up --build`）在有 Docker 的环境补验。
-- 若面向中国大陆用户：ICP/公安备案、邮件推送服务实名与模板审核等要求由部署方评估。
+- **法律文本复核**：`/privacy`、`/terms`、`/guidelines` 文本为工程初稿（运营方 `tyjsnz`、联系邮箱 `tyjsnz@gmail.com`、生效日期 2027-01-01、适用中华人民共和国法律），上线前请由运营方或法务复核，修改时同步 `lib/legal/documents.ts`、页面与 `RETENTION_DAYS`。
+- **调度配置**：为 `POST /api/internal/email-outbox/process`（建议每 1 分钟）与 `POST /api/internal/retention/cleanup` 或 `pnpm retention:cleanup`（建议每日）配置 cron/任务计划，并设置高熵 `EMAIL_WORKER_TOKEN`。
+- **真实邮件通道**：Resend（或等价服务）生产凭据、发件域名 SPF/DKIM/DMARC 验证与真实投递测试。
+- **生产配置**：`APP_URL`/`AUTH_URL` 设为对外 https origin、强随机 `AUTH_SECRET`、备份任务与还原演练。
+- **容器运行时**：`docker compose up --build` 在有 Docker 的环境补验。
+- **备案与合规**：若面向中国大陆用户：ICP/公安备案、邮件推送服务实名与模板审核等要求由部署方评估。
 
 ## 8. 已知运维限制
 
 - outbox worker 为“拉取一批、逐条发送、记录结果”；发送失败不会自动触发告警，需要外部监控 `failed` 计数。
-- `email_outbox` 未实现自动归档，`sent` 行需按 §3.2 SQL 定期清理。
+- `email_outbox` 与保留清理均依赖外部调度触发（应用内不内置定时器）；`sent`/`failed` 行由 §3.4 清理。
+- 站点目前无自助“删除内容”入口：注销账号时会保留其 authored 内容并匿名化归属（ADR-0009 §1.4）；如需彻底删除某条内容，由运维按数据库备份/审计流程人工处理。
 - 站内通知列表仍最多返回最近 100 条、无分页；`/notifications` 头部未读数每次渲染实时查询。
 - 未实现数据库读写分离、Redis 缓存或分布式限流；当前单实例/小规模部署足够，水平扩展时 `rate_limit_counters` 与 outbox 均可安全共享（outbox 使用 `SKIP LOCKED`）。

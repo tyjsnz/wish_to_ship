@@ -1,8 +1,34 @@
+import Link from "next/link";
+
+import { LEGAL_DOCUMENTS } from "@/lib/legal/documents";
+
+const legalLinks = [
+  LEGAL_DOCUMENTS.privacy,
+  LEGAL_DOCUMENTS.terms,
+  LEGAL_DOCUMENTS.guidelines,
+];
+
 export function SiteFooter() {
   return (
     <footer className="border-t border-line">
-      <div className="mx-auto flex max-w-[1220px] flex-col gap-2 px-4 py-8 text-xs leading-6 text-muted sm:flex-row sm:items-center sm:justify-between sm:px-7">
-        <p>Wish to Ship · 从真实问题到被采用的产品</p>
+      <div className="mx-auto flex max-w-[1220px] flex-col gap-3 px-4 py-8 text-xs leading-6 text-muted sm:px-7">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p>Wish to Ship · 从真实问题到被采用的产品</p>
+          <nav
+            aria-label="法律与规则"
+            className="flex flex-wrap gap-x-4 gap-y-1"
+          >
+            {legalLinks.map((doc) => (
+              <Link
+                key={doc.key}
+                href={doc.path}
+                className="font-semibold text-muted underline decoration-line underline-offset-2 transition-colors hover:text-green"
+              >
+                {doc.title}
+              </Link>
+            ))}
+          </nav>
+        </div>
         <p>页面不展示未经核实的市场统计或用户数据。</p>
       </div>
     </footer>

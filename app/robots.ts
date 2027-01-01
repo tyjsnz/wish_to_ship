@@ -23,6 +23,8 @@ export default function robots(): MetadataRoute.Robots {
           "/sign-in",
           "/invitations",
           "/wishes/edit/",
+          // 2027-01-01 C-14 (ADR-0009 §1.2): private account/data page.
+          "/account",
         ],
       },
     ],

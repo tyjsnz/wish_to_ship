@@ -277,6 +277,24 @@ export class IntegrationFixture {
           where: { actorUserId: { in: appUserIds } },
         });
       }
+      const wishIdsInScope = (
+        await prisma.wish.findMany({
+          where: wishScope,
+          select: { id: true },
+        })
+      ).map((row) => row.id);
+      if (wishIdsInScope.length > 0) {
+        // 2027-01-01 C-14 cleanup: system-actor audit rows (e.g. the automatic
+        // adopted -> shipped revert when feedback is withdrawn) have no actor FK, so
+        // remove them together with the test wishes to keep the shared DB orphan-free.
+        await prisma.auditLog.deleteMany({
+          where: {
+            entityType: "wish",
+            entityId: { in: wishIdsInScope },
+            actorUserId: null,
+          },
+        });
+      }
       await prisma.wish.deleteMany({ where: wishScope });
     }
     if (workspaceIds.length > 0) {

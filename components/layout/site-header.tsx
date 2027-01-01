@@ -33,6 +33,8 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
         { href: "/builds", label: "我的承接" },
         { href: "/notifications", label: notificationLabel },
         { href: "/workspaces", label: "我的工作区" },
+        // 2027-01-01 C-14: account data export / deletion page.
+        { href: "/account", label: "账号与数据" },
         ...(actor.isPlatformModerator
           ? [{ href: "/moderation", label: "审核队列" }]
           : []),
@@ -96,6 +98,12 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               >
                 {notificationLabel}
               </NavLink>
+              <NavLink
+                href="/account"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft aria-[current=page]:bg-green-soft"
+              >
+                账号
+              </NavLink>
             </>
           ) : null}
           {actor?.isPlatformModerator ? (
@@ -134,7 +142,7 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M6 · 发布准备
+            C-14 · 上线合规
           </Badge>
         </div>
       </div>

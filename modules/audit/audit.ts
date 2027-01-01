@@ -12,7 +12,8 @@ export type AuditEntityType =
   | "build_project" // 2026-12-31 M4
   | "wish_tester_authorization" // 2026-12-31 M5
   | "delivery" // 2026-12-31 M5
-  | "adoption_feedback"; // 2026-12-31 M5
+  | "adoption_feedback" // 2026-12-31 M5
+  | "account"; // 2027-01-01 C-14 (data export / self-service anonymization)
 
 export interface AuditEvent {
   actorUserId: string | null;

@@ -63,6 +63,19 @@ export const RATE_LIMITS = {
     windowMs: HOUR_MS,
     message: "发送工作区邀请过于频繁，请稍后再试。",
   },
+  // 2027-01-01 C-14 (ADR-0009 §1.3–1.4): account data export and self-service deletion.
+  accountExport: {
+    name: "account.export",
+    limit: 5,
+    windowMs: HOUR_MS,
+    message: "导出数据过于频繁，请稍后再试。",
+  },
+  accountDelete: {
+    name: "account.delete",
+    limit: 3,
+    windowMs: HOUR_MS,
+    message: "注销账号请求过于频繁，请稍后再试。",
+  },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export function rateLimitedError(

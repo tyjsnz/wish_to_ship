@@ -89,6 +89,23 @@ export default async function SubmitPage({
             >
               先看看公开需求
             </Link>
+            <span>
+              提交前请阅读{" "}
+              <Link
+                href="/privacy"
+                className="font-semibold text-green hover:underline"
+              >
+                《隐私政策》
+              </Link>{" "}
+              与{" "}
+              <Link
+                href="/guidelines"
+                className="font-semibold text-green hover:underline"
+              >
+                《内容与社区规范》
+              </Link>
+              ；请勿在内容中粘贴真实客户姓名、邮箱、电话或内部数据。
+            </span>
           </div>
         </div>
 

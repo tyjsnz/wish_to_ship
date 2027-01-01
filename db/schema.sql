@@ -519,6 +519,11 @@ CREATE INDEX idx_audit_logs_workspace ON audit_logs (workspace_id, created_at DE
 -- 10) M6 (ADR-0008): business notification emails are enqueued in email_outbox in the same
 --     transaction as notifications; magic-link and invitation emails are sent synchronously.
 --     Email content never contains feedback bodies, other recipients' emails, or tokens.
--- 11) M6: rate_limit_counters is a fixed-window per-actor counter table pruned by the outbox
---     worker (older than 1 day); application/delivery/feedback creates also accept an optional
---     Idempotency-Key and replay without duplicate side effects.
+-- 11) M6: rate_limit_counters is a fixed-window per-actor counter table; application/delivery/
+--     feedback creates also accept an optional Idempotency-Key and replay without duplicate
+--     side effects. The outbox worker keeps pruning expired counters; C-14 adds a dedicated
+--     retention cleanup pass with the same 1-day window.
+-- 12) C-14 (ADR-0009): no schema change. Account deletion anonymizes app_users (synthetic email,
+--     display_name "已注销用户", deleted_at set) and keeps authored content under that tombstone.
+--     Retention cleanup removes notifications >90d, sent/failed email_outbox >30d (never pending),
+--     idempotency_keys >30d, audit_logs >730d and rate_limit_counters with window_start >1d old.

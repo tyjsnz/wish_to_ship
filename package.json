@@ -28,6 +28,7 @@
     "moderator:grant": "node scripts/set-moderator.mjs",
     "moderator:revoke": "node scripts/set-moderator.mjs --revoke",
     "email:outbox": "node scripts/process-email-outbox.mjs",
+    "retention:cleanup": "node scripts/run-retention-cleanup.mjs",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "dependencies": {

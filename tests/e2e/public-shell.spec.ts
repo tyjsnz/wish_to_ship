@@ -11,7 +11,7 @@ test.describe("public foundation shell", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "从真实问题开始建造",
     );
-    await expect(page.getByText("M6 · 发布准备").first()).toBeVisible();
+    await expect(page.getByText("C-14 · 上线合规").first()).toBeVisible();
     await expect(page.getByText("公开问题", { exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("navigation", { name: "页面导航" }),

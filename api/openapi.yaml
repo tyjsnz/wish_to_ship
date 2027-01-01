@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.5.0
+  version: 1.6.0
   description: |-
     API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
 
-    Implementation status (M6 checkpoint, 2027-01-01):
+    Implementation status (C-14 checkpoint, 2027-01-01):
     - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, the M2
       Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
       `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), the M3 paths
@@ -21,7 +21,8 @@ info:
       `/deliveries/{deliveryId}/review`, `/deliveries/{deliveryId}/feedback`,
       `/adoption-feedback/{feedbackId}/withdraw`, `/wishes/{wishId}/testers`,
       `/wishes/{wishId}/testers/{testerId}/revoke`, `/public/shipped`, `/public/shipped/{slug}`,
-      `/notifications`, `/notifications/{notificationId}/read`).
+      `/notifications`, `/notifications/{notificationId}/read`), the M6 internal worker route
+      (outside this contract), and the C-14 account paths (`/account/export`, `/account/delete`).
     - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
     - No UNIMPLEMENTED draft paths remain as of M6 (M0-M6 implemented).
     - M6 hardening: business notification emails are queued in the `email_outbox` table in the
@@ -31,10 +32,23 @@ info:
       remain synchronous. Application, delivery and feedback creation accept an optional
       `Idempotency-Key`: replay returns the original resource with no duplicate side effects, a
       different payload with the same key returns 409 `IDEMPOTENCY_CONFLICT`, and invalid keys
-      return 400. Eight write endpoints are rate limited per actor (429 `RATE_LIMITED` with
-      `Retry-After`, fixed one-hour windows): applications 10, deliveries 10, feedback 20, build
-      updates 120, tester authorization 60, delivery review 120, wish transitions 120, workspace
-      invitations 30.
+      return 400. Write endpoints are rate limited per actor (429 `RATE_LIMITED` with
+      `Retry-After`, fixed one-hour windows): eight M6 policies (applications 10, deliveries 10,
+      feedback 20, build updates 120, tester authorization 60, delivery review 120, wish
+      transitions 120, workspace invitations 30) plus two C-14 policies (`account.export` 5,
+      `account.delete` 3); replays never consume quota.
+    - C-14 launch compliance (ADR-0009): public legal pages `/privacy`, `/terms`, `/guidelines`
+      share one source of truth (`LEGAL_VERSION` 1.0, effective 2027-01-01, operator `tyjsnz`,
+      contact `tyjsnz@gmail.com`, governed by the laws of the People's Republic of China).
+      `GET /account/export` returns only the actor's own data as a JSON download (audited as
+      `account.data_exported`, never other users' data, tokens, sessions, rate-limit rows or
+      idempotency hashes). `POST /account/delete` requires a case-insensitive `confirmEmail`
+      match, is blocked with 409 `ACCOUNT_DELETION_BLOCKED` while the actor owns a workspace that
+      still has other members, anonymizes the account, removes credentials/sessions/pending
+      invitations/in-app notifications/private outbox rows, keeps authored content under a
+      tombstone user, and allows the same email to sign up again. Retention cleanup runs through
+      the token-protected internal route `POST /api/internal/retention/cleanup` (same
+      `EMAIL_WORKER_TOKEN`, outside this `/api/v1` contract) or `pnpm retention:cleanup`.
     - `build_ready` evaluates ReadinessPolicy `m4-v1`: a confirmed, public current Brief of a
       public non-archived Wish satisfies the hard precondition `brief_not_confirmed_public`; a
       Moderator exception may waive only waivable gaps (never the hard preconditions).
@@ -67,6 +81,7 @@ tags:
   - name: Notifications
   - name: Shipped Cases
   - name: Workspaces
+  - name: Account
 paths:
   /public/wish-categories:
     get:
@@ -1940,6 +1955,72 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /account/export:
+    get:
+      tags: [Account]
+      operationId: exportAccountData
+      summary: Download the signed-in user's own account data (implemented in C-14)
+      description: |
+        Authenticated. Returns a JSON attachment
+        (`wish-to-ship-export-<YYYY-MM-DD>.json`, `Cache-Control: no-store`) containing the
+        actor's own profile, workspace memberships and owned workspaces, wishes, evidence,
+        assessments, briefs, brief versions, applications, projects, project updates,
+        deliveries, delivery reviews, adoption feedback, tester authorizations, notifications,
+        email outbox rows and audit events. Other users' personal data or private content,
+        auth subjects, sessions, rate-limit counters and idempotency hashes are never
+        included. Audited as `account.data_exported`. Rate limited per actor
+        (`account.export`, 5/hour).
+      responses:
+        '200':
+          description: JSON attachment with the caller's own data
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="wish-to-ship-export-<YYYY-MM-DD>.json"`'
+              schema: { type: string }
+            Cache-Control:
+              description: Always `no-store`
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountExport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /account/delete:
+    post:
+      tags: [Account]
+      operationId: deleteAccount
+      summary: Delete and anonymize the signed-in user's account (implemented in C-14)
+      description: |
+        Authenticated. Body must be exactly `{ confirmEmail }` (strict) and must match the
+        actor's current email case-insensitively after trimming (3-320 chars, valid email);
+        otherwise 400 `VALIDATION_ERROR` with `fields.confirmEmail`. While the actor owns a
+        workspace that still has other members the request fails with 409
+        `ACCOUNT_DELETION_BLOCKED` and `details.workspaces` listing `slug` and `name`. On
+        success pending invitations sent by the actor are revoked; memberships, notifications,
+        email outbox rows, idempotency keys, sessions and Auth.js credentials are deleted; the
+        app user is anonymized (`displayName` "已注销用户", `deletedAt` set, synthetic email);
+        authored content stays attributed to the tombstone user; the audit row
+        `account.deleted` never stores the original email. The original email can register a
+        brand-new account afterwards. Rate limited per actor (`account.delete`, 3/hour).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountDeletionRequest' }
+      responses:
+        '200':
+          description: Account deleted and anonymized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountDeletionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: Actor still owns a workspace with other members (code ACCOUNT_DELETION_BLOCKED, details.workspaces lists slug and name)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
     sessionAuth:
@@ -2024,7 +2105,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     TooManyRequests:
-      description: Per-actor rate limit exceeded (code RATE_LIMITED, details.retryAfterSeconds present); includes M2/M3 wish and evidence creation and the M6 write policies (applications, deliveries, feedback, build updates, tester authorization, delivery review, wish transitions, workspace invitations).
+      description: Per-actor rate limit exceeded (code RATE_LIMITED, details.retryAfterSeconds present); includes M2/M3 wish and evidence creation, the M6 write policies (applications, deliveries, feedback, build updates, tester authorization, delivery review, wish transitions, workspace invitations) and the C-14 account policies (account.export, account.delete).
       headers:
         Retry-After:
           description: Seconds until the caller can retry
@@ -3079,3 +3160,125 @@ components:
           type: array
           description: Empty for Member; real pending invitations for Owner/Admin
           items: { $ref: '#/components/schemas/WorkspaceInvitation' }
+    AccountDeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmEmail]
+      properties:
+        confirmEmail:
+          type: string
+          minLength: 3
+          maxLength: 320
+          format: email
+          description: Must match the signed-in email (case-insensitive, trimmed).
+    AccountDeletionResponse:
+      type: object
+      additionalProperties: false
+      required: [deleted]
+      properties:
+        deleted: { type: boolean, const: true }
+    AccountExport:
+      type: object
+      additionalProperties: false
+      description: |
+        Self-service export of the caller's own data (C-14). Section arrays contain only rows
+        authored by or addressed to the actor; nested items are exported objects whose fields
+        are the exported columns listed in ADR-0009 §1.3, with dates encoded as ISO strings.
+      required:
+        - formatVersion
+        - exportedAt
+        - account
+        - workspaces
+        - wishes
+        - evidence
+        - assessments
+        - briefs
+        - briefVersions
+        - applications
+        - projects
+        - projectUpdates
+        - deliveries
+        - deliveryReviews
+        - feedback
+        - testerAuthorizations
+        - notifications
+        - emailOutbox
+        - auditEvents
+      properties:
+        formatVersion: { type: string, const: '1.0' }
+        exportedAt: { type: string, format: date-time }
+        account:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - displayName
+            - bio
+            - avatarUrl
+            - isPlatformModerator
+            - createdAt
+            - updatedAt
+          properties:
+            email: { type: string, format: email }
+            displayName: { type: string }
+            bio: { type: [string, 'null'] }
+            avatarUrl: { type: [string, 'null'] }
+            isPlatformModerator: { type: boolean }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+        workspaces:
+          type: object
+          additionalProperties: false
+          required: [memberships, owned]
+          properties:
+            memberships:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - workspaceSlug
+                  - workspaceName
+                  - role
+                  - joinedAt
+                  - workspaceArchivedAt
+                properties:
+                  workspaceSlug: { type: string }
+                  workspaceName: { type: string }
+                  role: { $ref: '#/components/schemas/WorkspaceRole' }
+                  joinedAt: { type: string, format: date-time }
+                  workspaceArchivedAt: { type: [string, 'null'], format: date-time }
+            owned:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - slug
+                  - name
+                  - description
+                  - visibility
+                  - createdAt
+                  - archivedAt
+                properties:
+                  slug: { type: string }
+                  name: { type: string }
+                  description: { type: [string, 'null'] }
+                  visibility: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  archivedAt: { type: [string, 'null'], format: date-time }
+        wishes: { type: array, items: { type: object } }
+        evidence: { type: array, items: { type: object } }
+        assessments: { type: array, items: { type: object } }
+        briefs: { type: array, items: { type: object } }
+        briefVersions: { type: array, items: { type: object } }
+        applications: { type: array, items: { type: object } }
+        projects: { type: array, items: { type: object } }
+        projectUpdates: { type: array, items: { type: object } }
+        deliveries: { type: array, items: { type: object } }
+        deliveryReviews: { type: array, items: { type: object } }
+        feedback: { type: array, items: { type: object } }
+        testerAuthorizations: { type: array, items: { type: object } }
+        notifications: { type: array, items: { type: object } }
+        emailOutbox: { type: array, items: { type: object } }
+        auditEvents: { type: array, items: { type: object } }

@@ -252,3 +252,19 @@
   - 本地验证：APP_URL=http://127.0.0.1:3000 下 m6 集成测试 6/6 通过；prettier/tsc/eslint 与完整 integration 通过
   - GitHub Actions run #8（c3b3a47）：全部步骤 success（质量门、unit、migrate+seed、integration、build、E2E）
   - 文档同步：IMPLEMENTATION_STATUS / HANDOFF / AGENTS / README / IMPLEMENTATION_PLAN 更新推送与 CI 结果
+
+[2027-01-01] C-14 上线合规：法律页面、账号导出/注销与保留期限清理
+
+  - 范围冻结：docs/adr/0009-c14-launch-compliance.md（已接受）与 docs/c14-implementation-plan.md；用户确认范围“完整 C-14”，运营主体“个人 · tyjsnz · tyjsnz@gmail.com”，适用中华人民共和国法律（不含中国香港、中国澳门和中国台湾地区法律），生效日期 2027-01-01
+  - 法律文本单一来源 lib/legal/documents.ts（LEGAL_VERSION=1.0、生效日期、运营方/角色/联系邮箱/管辖、三份文档路径）与保留期限 lib/legal/retention.ts（RETENTION_DAYS：notifications 90、emailOutbox 30、idempotencyKeys 30、rateLimitCounters 1、auditLogs 730）
+  - 三份公开法律页：/privacy（12 节）、/terms（13 节）、/guidelines（6 节），components/legal/legal-document.tsx 统一版式与版本信息；metadata title/description/canonical；force-dynamic
+  - 全站入口与 SEO：SiteFooter 法律与规则三链接；SiteHeader 桌面与移动端增加 /account，徽标更新为 C-14 · 上线合规；/sign-in 同意条款提示；/submit 隐私政策与社区规范链接；sitemap 加三页；robots 禁止 /account
+  - 账号导出 GET /api/v1/account/export：仅本人数据 JSON 附件（wish-to-ship-export-<日期>.json、no-store）、审计 account.data_exported、限流 account.export 5/h；排除他人数据、authSubject、会话、限流计数与幂等哈希
+  - 账号注销 POST /api/v1/account/delete：严格 {confirmEmail}（大小写不敏感，不匹配 400）；仍为含其他成员工作区 owner 时 409 ACCOUNT_DELETION_BLOCKED（details.workspaces）；限流 account.delete 3/h；撤销其 pending 邀请，删除 memberships/notifications/email_outbox/idempotency_keys/Auth.js session+account+verificationToken，清空 Auth.js user 凭据，app_users 匿名化为 已注销用户（deleted+<uuid>@deleted.invalid、deletedAt）；业务内容保留归属 tombstone；审计 account.deleted 不含原邮箱；原邮箱可重新注册
+  - 保留清理：modules/ops/retention-service.ts 的 runRetentionCleanup（单事务删除过期通知、sent|failed outbox（pending 永不删）、幂等键、限流计数、审计）；内部路由 POST /api/internal/retention/cleanup 与 outbox 路由共用 lib/http/worker-auth.ts（无 EMAIL_WORKER_TOKEN 404、缺/错 x-worker-token 401、异常 503）；脚本 scripts/run-retention-cleanup.mjs 与 pnpm retention:cleanup
+  - 其他：RATE_LIMITS 增加 account.export 5/h 与 account.delete 3/h（共 10 条，既有 8 条不变）；AuditEntityType 增加 account；app/account 页面与 components/account/account-data-panel.tsx（导出下载、注销表单、409 列出阻塞工作区链接）
+  - 契约与文档：api/openapi.yaml 升至 1.6.0（46 路径/77 schema/58 操作/92 处 $ref；新增 /account/export、/account/delete、AccountDeletionRequest/AccountDeletionResponse/AccountExport，说明 10 条限流）；db/schema.sql 追加 C-14 说明（无表变更、无新迁移）；docs/OPERATIONS.md 增加 §3.4 保留期限与清理、共享 token、§7 上线检查；.env.example / ops/.env.example / compose.yaml 注释同步；IMPLEMENTATION_STATUS / HANDOFF / AGENTS / README / IMPLEMENTATION_PLAN 更新
+  - 测试：新增 tests/unit/c14-compliance.test.ts（8 用例）、tests/integration/c14-compliance.test.ts（8 用例）、tests/e2e/c14-legal.spec.ts（5 用例）；public-shell 徽标断言更新；tests/support/integration-fixtures.ts 清理随测试需求删除的系统 actor 审计行
+  - 本地验证：prettier --check . 通过；eslint . --max-warnings=0 0 warning；tsc --noEmit 0 错误；unit 18 文件 130 测试通过；真实 PG integration 15 文件 72 测试通过；next build exit 0（含 /privacy /terms /guidelines /account /api/v1/account/* /api/internal/retention/cleanup）；Chromium E2E 24 测试全部通过（E2E_PORT=3100 --trace=off --workers=4，26.6s）；OpenAPI 1.6.0 PyYAML 校验通过；docker compose config --quiet 通过
+  - 主库残留：app_users=1（真实账户）、wishes=1（真实需求）、rate_limit_counters/notifications/email_outbox/idempotency_keys=0、deleted_at 非空 0；audit_logs=14（1 条真实 wish.created + 13 条历史遗留孤儿，未删）；删除本轮测试产生的 1 条孤儿系统审计并修复夹具防止再发生
+  - 未验证/待部署方：法律文本法务复核；真实 Resend 投递；Docker 容器运行时；outbox 与 retention 外部定时调度；C-14 提交仅本地未 git push
