@@ -22,6 +22,7 @@ export const metadata: Metadata = {
   title: "已交付案例",
   description:
     "经过真实交付与授权试用反馈验证、并达到「已采用」状态的公开案例。",
+  alternates: { canonical: "/shipped" },
 };
 
 export const dynamic = "force-dynamic";

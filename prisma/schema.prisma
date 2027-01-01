@@ -108,6 +108,7 @@ model AppUser {
   deliveriesReviewed  Delivery[]             @relation("DeliveryReviewer")
   adoptionFeedbacks   AdoptionFeedback[]     @relation("FeedbackSubmitter")
   notifications       Notification[]         @relation("NotificationRecipient")
+  emailOutbox         EmailOutbox[]          @relation("EmailOutboxRecipient")
 
   @@map("app_users")
 }
@@ -537,4 +538,28 @@ model Notification {
 
   @@index([recipientUserId, readAt, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+// 2027-01-01 M6 (ADR-0008 §1.1): durable outbox for business notification emails.
+model EmailOutbox {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventType       String    @map("event_type")
+  recipientUserId String    @map("recipient_user_id") @db.Uuid
+  recipientEmail  String    @map("recipient_email")
+  subject         String
+  bodyText        String    @map("body_text")
+  status          String    @default("pending")
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(5) @map("max_attempts")
+  nextAttemptAt   DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError       String?   @map("last_error")
+  dedupeKey       String    @unique @map("dedupe_key")
+  sentAt          DateTime? @map("sent_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recipient       AppUser   @relation("EmailOutboxRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([recipientUserId])
+  @@map("email_outbox")
 }

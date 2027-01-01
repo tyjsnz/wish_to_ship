@@ -37,6 +37,8 @@ export default defineConfig({
       EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || "file",
       EMAIL_CAPTURE_DIR: captureDirectory,
       ALLOW_LOCAL_EMAIL_CAPTURE: "true",
+      EMAIL_WORKER_TOKEN:
+        process.env.EMAIL_WORKER_TOKEN ?? "e2e-worker-token-0123456789",
     },
     reuseExistingServer: !isCI,
     timeout: 120_000,

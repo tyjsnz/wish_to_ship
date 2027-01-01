@@ -453,6 +453,41 @@ CREATE TABLE notifications (
 );
 CREATE INDEX idx_notifications_recipient ON notifications (recipient_user_id, read_at, created_at DESC);
 
+-- 2027-01-01 M6 (ADR-0008): durable outbox for business notification emails.
+-- Enqueued in the same transaction as the in-app notification; sent by the
+-- token-protected worker route with exponential backoff (max 5 attempts).
+CREATE TABLE email_outbox (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_type TEXT NOT NULL,
+  recipient_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  recipient_email TEXT NOT NULL CHECK (char_length(recipient_email) >= 3),
+  subject TEXT NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 200),
+  body_text TEXT NOT NULL CHECK (char_length(body_text) BETWEEN 1 AND 5000),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  next_attempt_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_error TEXT,
+  dedupe_key TEXT NOT NULL UNIQUE CHECK (char_length(dedupe_key) BETWEEN 1 AND 200),
+  sent_at TIMESTAMPTZ(6),
+  created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK (attempts >= 0 AND max_attempts > 0 AND attempts <= max_attempts),
+  CHECK ((status = 'sent') = (sent_at IS NOT NULL))
+);
+CREATE INDEX idx_email_outbox_status_next ON email_outbox (status, next_attempt_at);
+CREATE INDEX idx_email_outbox_recipient ON email_outbox (recipient_user_id);
+
+-- Fixed-window per-actor rate limit counters (M6; accessed via raw SQL only).
+CREATE TABLE rate_limit_counters (
+  bucket_key TEXT NOT NULL CHECK (char_length(bucket_key) BETWEEN 1 AND 200),
+  window_start TIMESTAMPTZ(6) NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+  updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (bucket_key, window_start)
+);
+CREATE INDEX idx_rate_limit_counters_window_start ON rate_limit_counters (window_start);
+
 CREATE TABLE audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_user_id UUID REFERENCES app_users(id),
@@ -481,3 +516,9 @@ CREATE INDEX idx_audit_logs_workspace ON audit_logs (workspace_id, created_at DE
 --    the in_progress build_project, its first status-history row and moves Wish to 'building'.
 -- 9) Only the Wish manager (personal creator or workspace owner/admin) may edit/confirm/publish
 --    the Brief or decide applications; platform moderators have no Brief management rights.
+-- 10) M6 (ADR-0008): business notification emails are enqueued in email_outbox in the same
+--     transaction as notifications; magic-link and invitation emails are sent synchronously.
+--     Email content never contains feedback bodies, other recipients' emails, or tokens.
+-- 11) M6: rate_limit_counters is a fixed-window per-actor counter table pruned by the outbox
+--     worker (older than 1 day); application/delivery/feedback creates also accept an optional
+--     Idempotency-Key and replay without duplicate side effects.

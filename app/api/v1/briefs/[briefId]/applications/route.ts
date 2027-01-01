@@ -28,6 +28,7 @@ export const POST = withApiHandler<{ briefId: string }>(
     );
     const result = await applyToBrief(actor, params.briefId, input, {
       requestId,
+      idempotencyKeyHeader: request.headers.get("idempotency-key"),
     });
     return NextResponse.json(result, { status: 201 });
   },

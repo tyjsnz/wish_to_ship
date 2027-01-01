@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/http/errors";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { validationError } from "@/lib/http/validation";
@@ -54,6 +55,7 @@ export async function transitionWish(
 
   const db = getPrismaClient();
   const outcome = await db.$transaction<TxOutcome>(async (tx) => {
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.wishTransition);
     await lockWishRow(tx, wishId);
     let context: Awaited<ReturnType<typeof loadGovernanceWish>>;
     try {

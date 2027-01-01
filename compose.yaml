@@ -51,6 +51,7 @@ services:
       ALLOW_LOCAL_EMAIL_CAPTURE: ${ALLOW_LOCAL_EMAIL_CAPTURE:-true}
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-Wish to Ship <no-reply@example.invalid>}
+      EMAIL_WORKER_TOKEN: ${EMAIL_WORKER_TOKEN:-}
     ports:
       - "3000:3000"
     volumes:

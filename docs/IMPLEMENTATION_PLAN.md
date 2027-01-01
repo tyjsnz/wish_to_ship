@@ -1,11 +1,11 @@
 # Wish-to-Ship 实施理解与第一阶段计划
 
-- 状态：已确认；M0、M1、M2、M3、M4、M5 本地关口通过（容器路径待补验），M6 未开始
-- 版本：计划草案 v0.1（2026-12-31 同步 M4 完成与冲突裁决状态）
-- 日期：2026-12-21（最近更新 2026-12-31）
-- 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系（M2 见 ADR-0004，M3 见 ADR-0005，M4 见 ADR-0006 与 `docs/IMPLEMENTATION_STATUS.md`）
+- 状态：已确认；M0、M1、M2、M3、M4、M5、M6 本地关口通过（容器路径、真实邮件投递与 C-14 合规待补）
+- 版本：计划草案 v0.1（2027-01-01 同步 M6 完成与冲突裁决状态）
+- 日期：2026-12-21（最近更新 2027-01-01）
+- 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系（M2 见 ADR-0004，M3 见 ADR-0005，M4 见 ADR-0006/M5 见 ADR-0007/M6 见 ADR-0008 与 `docs/IMPLEMENTATION_STATUS.md`）
 
-> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M5 已完成本地验收；M6 尚未开始。按 M6 的顺序继续实施并单独验收、写实施状态；M2、M3、M4、M5 均仅本地提交，未推送远端。
+> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M6 已完成本地验收；下一步是上线前 C-14 合规与部署验证（见 §7）。M2、M3、M4、M5、M6 均仅本地提交，未推送远端。
 
 ## 1. 需求理解
 
@@ -113,12 +113,13 @@ Wish-to-Ship 是“真实问题 → 证据验证 → 可解释的机会评估 �
 
 #### 裁决状态速查（2026-12-31 M5 开工更新）
 
+- **已在 M6 裁决并关闭**：C-12 的 M6 部分（邮件 outbox 与 6 类业务通知、`rate_limit_counters` 8 条按 actor 限流、申请/交付/反馈三端点 `Idempotency-Key` 加固、SEO/noindex/可访问性与 `docs/OPERATIONS.md`；OpenAPI 1.5.0）。详见 ADR-0008。
 - **已在 M5 裁决并关闭**：C-09（Wish 级测试者授权 `wish_tester_authorizations`、owner 隐式、`tester_basis` 服务端固化、`AdoptionPolicy m5-v1` 要求有效正向反馈、撤回重评估）；C-10（交付必填 demo/release ≥1 + 说明/已知限制/运行说明/逐项验收，审核仅 `accept`/`request_changes`，`building`↔`shipped`/`shipped`→`adopted` 状态映射与聚合规则）；C-12 的 M5 部分（M5 新路径与 schema 冻结于 OpenAPI 1.4.0）。详见 ADR-0007。
 - **已在 M4 落地并关闭**：C-06（以申请为中心，接受申请时同事务创建 `in_progress` BuildProject + 项目状态历史 + Wish `build_ready → building`，同 Brief 可多项目）；C-08（Brief 单行 + 不可变版本、完整字段校验、确认/发布/撤回/锁定/Markdown 导出、公开机会统一条件）；C-03 的 M4 部分（`ReadinessPolicy m4-v1` 由真实 Brief 计算 `mvp_scope_missing`/`acceptance_criteria_missing`/`brief_not_confirmed_public`，硬前提不可豁免）；C-04 的 M4 部分（Brief 与申请审批仅 `canManageWish`，平台 Moderator 不管理 Brief/申请，公开未归档 Wish 上 403、其余 404）；C-12 的 M4 部分（M4 12 个新路径/操作与 schema 冻结、`additionalProperties: false`）。详见 ADR-0006。
 - **已在 M3 落地并关闭 M3 范围**：C-02（用户授权后 AT-008 已修订为 `submitted → triage → validating` 两步并补无权限断言，M3 按此实现）；C-03 的 M3 部分（`ReadinessPolicy m3-v1` 版本化、独立证据按不同已认证 actor 去重、高质量证据仅认 `verified` 且 `workflow_data` 且非 owner、硬前提不可豁免、平台 Moderator 例外被阻断时审计）；C-04 的平台治理部分（`/moderation` 仅公开需求与 public 证据、私有需求一律 404、`build_ready` 例外仅平台 Moderator）；C-11（8 类 payload strict、参与承诺类去重、五维 `rating`/`rationale`/`evidenceRefs` 三键与引用权限校验、`actual_payment` 拒绝）；C-12 的 M3 部分（9 组 M3 路由契约与错误响应冻结、证据幂等与 60 次/小时限流）；C-01/C-07/C-13 维持 M2 结论。以上详见 ADR-0005。
 - **已在 M1 落地**：C-05（Auth.js 邮箱魔法链接 + `EmailProvider` 端口 + `auth_*` 表与 `app_users` 映射 + 邀请须登录且邮箱匹配、只存哈希，ADR-0003）；C-12 的 M1 部分（工作区/成员/邀请/所有权端点契约与统一错误包络）。
 - **已在 M2 落地并关闭 M2 范围**：C-01（`current_solution` NOT NULL 2–2000，表单/服务/DB CHECK/OpenAPI 同步）；C-07（可见性仅走专用 `POST .../visibility`，`confirmPublicConsent===true` 强制，私有→公开与重新公开写入新的 `publicConsentAt` 且重新公开严格递增，公开→私有清空，CHECK 强制双向一致，`PATCH` strict 拒绝 `visibility`，预览与公开详情共用 `toPublicWishDetail` + `PublicWishContentView`）；C-13（`wish_categories` 表 + 10 个类别幂等种子、`sort` 白名单、分页 `total`/`items` 同事务一致、`pg_trgm` GIN + 转义 `ILIKE` 中文分词 AND 实测召回，首页无编造数字）；C-12 的 M2 部分（M2 7 路径契约与成功/错误 Schema 冻结、`Idempotency-Key` 哈希表与重放/冲突/429 `Retry-After` 持久化落地、严格 DTO `additionalProperties: false`）。以上详见 ADR-0004。
-- **保持开放、不得误标已解决**：C-12 的 M6 部分（邮件 outbox 等未做项）、C-14（上线前）。**C-02、C-11（M3 范围）、C-06、C-08、C-09、C-10 已关闭**。
+- **保持开放、不得误标已解决**：C-14（上线前隐私政策、条款、数据导出/删除端点与保留期限）。C-12 的 M6 部分已在 M6 关闭（ADR-0008）。**C-02、C-11（M3 范围）、C-06、C-08、C-09、C-10 与 C-12 的 M1–M6 部分均已关闭**。
 
 ### 3.1 需要在开工前确认的最小决策集
 
@@ -323,10 +324,12 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 - **公共页面不能依赖私有读模型。** 公共列表/详情从公共查询开始过滤；工作区页面复用组件但使用独立授权查询。共用 DTO 时必须先证明其所有字段允许公开。
 - **Provider 依赖业务端口，业务不依赖 Provider。** 邮件/存储（以及未来 P1 的 AI）可替换；没有模型、邮件或存储密钥时，核心读取和人工流程仍可工作（邀请/登录的实际邮件投递除外，开发用本地捕获器）。
 
-## 7. 当前下一步（M5 已完成本地关口；M6 未开始）
+## 7. 当前下一步（M6 已完成本地关口；上线前 C-14 与部署验证待做）
 
-M0–M5 已完成本地关口验收（M2–M5 尚未推送远端，容器运行时与真实 Resend 投递仍未验证）。用户在 2026-12-31 以“按建议全部通过”确认 ADR-0007 的 D1–D6 全部建议口径后，M5 已按 ADR-0007 实施并通过本地全部检查：
+M0–M6 已按已接受 ADR 全部实现并通过本地关口验收（M2–M6 尚未推送远端；容器运行时、真实 Resend 投递与 C-14 合规未完成）。用户确认 M6 发信通道选 A（本地捕获验证，真实投递留待部署后）与范围选 B（技术加固 + 邮件 outbox + SEO/可访问性 + 运维文档，不含 C-14）后，M6 已按 ADR-0008 实施并通过本地全部检查：
 
-1. C-09、C-10 与 C-12 的 M5 部分已在 M5 关闭；交付/审核/试用反馈/测试者授权/`adopted`/公开 Shipped/站内通知已实现并记录于 `docs/IMPLEMENTATION_STATUS.md`。`api/openapi.yaml` 为 1.4.0，无遗留 `UNIMPLEMENTED` 草案。
-2. **M6 未开始**：在用户明确授权前不开始 M6 加固（邮件 outbox/任务表、全路径限流与幂等覆盖、SEO/noindex 与可访问性收尾、上线前 C-14 合规），也不做 P1/P2（支付、AI、数据导出/删除 SLA 等）。
-3. 若用户授权 M6：先冻结范围与契约（含 C-14 的上线阻断项裁决）并列出文件/迁移/测试计划，再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。
+1. **M6 已完成**：`email_outbox` 与 `rate_limit_counters` 迁移、6 类通知邮件 outbox（重试退避、脱敏、内部 worker 路由、`pnpm email:outbox`）、8 条按 actor 限流、申请/交付/反馈 `Idempotency-Key`、`robots.txt`/`sitemap.xml`/metadata/canonical/`aria-current`、`docs/OPERATIONS.md`、OpenAPI 1.5.0 与 `db/schema.sql`；记录于 `docs/IMPLEMENTATION_STATUS.md` 与 ADR-0008。C-12 的 M6 部分已关闭。
+2. **上线阻断项 C-14 仍开放**：隐私政策、服务条款、数据导出/删除端点与保留期限、法务审查（`docs/OPERATIONS.md` §7）。在用户明确授权前不开始实现，也不做 P1/P2（支付、AI、公开开发者信用分等）。
+3. **部署后验证**：真实 Resend/SMTP 投递与退信观测；配置 `EMAIL_WORKER_TOKEN` 与 outbox 定时调度（cron / Windows 任务计划 / 宿主 curl）；在有 Docker 的环境补验 `docker compose up --build`、容器迁移与 `/health`；确认 `APP_URL` 使 `robots.txt` 与 `sitemap.xml` 输出生产域名。
+4. **推送**：未经用户确认不 `git push`；授权后记录 M2–M6 新 commit 的实际 GitHub Actions 结果。
+5. 若用户授权 C-14 或新范围：先冻结范围与契约并列出文件/迁移/测试计划，再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。

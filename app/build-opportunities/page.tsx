@@ -21,6 +21,7 @@ export const metadata: Metadata = {
   title: "公开建造机会",
   description:
     "来自真实公开需求、经人工确认并发布 Brief 的建造机会。承接申请由需求负责人审核。",
+  alternates: { canonical: "/build-opportunities" },
 };
 
 // 2026-12-31 M4 (ADR-0006 §3, AT-014): real public opportunities from PostgreSQL.

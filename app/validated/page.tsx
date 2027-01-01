@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   title: "已验证需求",
   description:
     "经过人工分诊与证据验证、进入 validated 状态的真实公开需求（不等于交付后已采用）。",
+  alternates: { canonical: "/validated" },
 };
 
 // 2026-12-31 M3: real validated wishes from PostgreSQL (replaces M2 placeholder).

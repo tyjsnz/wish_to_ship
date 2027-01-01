@@ -27,6 +27,7 @@ export const POST = withApiHandler<{ deliveryId: string }>(
     const input = await readValidatedJson(request, feedbackCreateSchema);
     const result = await submitFeedback(actor, params.deliveryId, input, {
       requestId,
+      idempotencyKeyHeader: request.headers.get("idempotency-key"),
     });
     return NextResponse.json(result, { status: 201 });
   },

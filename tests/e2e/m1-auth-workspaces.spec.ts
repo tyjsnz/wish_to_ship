@@ -22,6 +22,12 @@ test.afterAll(async () => {
     select: { id: true },
   });
   const appUserIds = appUsers.map((user) => user.id);
+  for (const appUserId of appUserIds) {
+    await prisma.$executeRaw`
+      DELETE FROM "rate_limit_counters"
+      WHERE "bucket_key" LIKE ${`%${appUserId}%`}
+    `;
+  }
   if (appUserIds.length > 0) {
     const workspaces = await prisma.workspace.findMany({
       where: {

@@ -4,7 +4,7 @@
 
 Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收的开发机会，并在交付后用真实试用反馈确认是否被采用。它是“问题发现 → 证据验证 → Brief → 建造 → 采用反馈”的闭环，不是创意社区、外包交易市场或自动写代码工具。
 
-> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列、M4 Brief/公开建造机会与承接申请，以及 M5 交付、试用反馈、采用与公开 Shipped 案例**（M0–M5 本地关口已通过；M2–M5 仅本地提交、未推送远端）。站内通知已可用（仅数据库内通知，尚无邮件 outbox）；M6 的横切加固、上线前合规（C-14）、支付与 AI 尚未实现。Docker 运行时与真实 Resend 投递仍未验证。
+> 当前代码已实现 **M0 工程底座、M1 身份/工作区/权限、M2 公开需求市场/需求录入、M3 证据/分诊流转/五维评估/平台审核队列、M4 Brief/公开建造机会与承接申请、M5 交付、试用反馈、采用与公开 Shipped 案例，以及 M6 发布准备与加固（邮件 outbox、按 actor 限流与幂等加固、SEO/noindex/可访问性、运维文档）**（M0–M6 本地关口已通过；M2–M6 仅本地提交、未推送远端）。**C-14 上线阻断项（隐私政策、服务条款、数据导出/删除与保留期限）尚未实现**，支付与 AI（P1）也未实现。Docker 运行时与真实 Resend 投递仍未验证；通知邮件 outbox 需要部署方配置定时触发（见 [运维手册](docs/OPERATIONS.md)）。
 
 > 在另一台机器（尤其是 Windows、无 Docker）继续开发前，请先读 [跨机器交接手册](HANDOFF.md)。给 Coding Agent 的仓库约束在 [AGENTS.md](AGENTS.md)。
 
@@ -24,6 +24,8 @@ Wish-to-Ship 把真实软件问题转化为经过验证、可描述、可验收�
 - [M3 证据、分诊与机会评估裁决](docs/adr/0005-m3-evidence-triage-and-assessment.md)
 - [M4 Brief 与建造机会裁决](docs/adr/0006-m4-brief-and-build-opportunities.md)
 - [M5 交付、试用反馈与采用裁决](docs/adr/0007-m5-delivery-feedback-and-adoption.md)
+- [M6 发布准备与加固裁决](docs/adr/0008-m6-release-readiness.md)
+- [运维手册（备份恢复、outbox 调度、失败重查、C-14 上线阻断项）](docs/OPERATIONS.md)
 - [跨机器交接手册（Windows + DeepSeek Harness）](HANDOFF.md)
 - [仓库 Agent 约束](AGENTS.md)
 
@@ -97,28 +99,30 @@ docker compose up --build
 - **生产邮件**：`EMAIL_PROVIDER=resend`，配合 `EMAIL_PROVIDER_API_KEY` 与已核验的 `EMAIL_FROM`。M1 未验证真实 Resend 投递；生产环境的 `file` 被拒绝，只有 Playwright 配置会在 `NODE_ENV=production` 的本地构建服务上显式设置 `ALLOW_LOCAL_EMAIL_CAPTURE=true`。
 - **邀请规则**：随机 Token 只出现在邮件与链接中，数据库只存 SHA-256 哈希；邀请 7 天过期、单次使用，必须已登录且邮箱匹配。过期/重复/撤销 Token 均有确定拒绝结果。
 - **不记录敏感内容**：结构化日志和 API 错误日志不写邮箱全文、Token、邀请链接或 Cookie；邀请 Token 路径段在错误日志中替换为 `[REDACTED]`。
+- **业务通知邮件（M6 outbox）**：交付提交/接受/要求修改、反馈提交、被采用、被授权测试者 6 类站内通知在业务事务内同时写入 `email_outbox`（登录魔法链接与工作区邀请仍同步发送，不走 outbox）。处理由受保护内部路由 `POST /api/internal/email-outbox/process` 完成（需 `EMAIL_WORKER_TOKEN` ≥16 字符，未配置时返回 404；`x-worker-token` 缺失/不匹配返回 401）；本地或服务器可运行 `pnpm email:outbox`，生产按 [运维手册](docs/OPERATIONS.md) §4 配置 cron/任务计划。失败按 1/2/4/8/16 分钟退避、最多 5 次后标记 `failed`，`last_error` 已脱敏；未处理的通知邮件只会留在 `pending`，不会丢失。真实 Resend 投递仍未验证。
 
 ## 常用命令
 
-| 命令                                | 用途                                             |
-| ----------------------------------- | ------------------------------------------------ |
-| `pnpm dev`                          | 本地开发服务器                                   |
-| `pnpm build` / `pnpm start`         | 生产构建与启动                                   |
-| `pnpm format` / `pnpm format:check` | 格式化 / 只检查                                  |
-| `pnpm lint`                         | ESLint，禁止 warning                             |
-| `pnpm typecheck`                    | TypeScript                                       |
-| `pnpm test:unit`                    | 纯单元测试                                       |
-| `pnpm test:integration`             | 使用真实 PostgreSQL 的集成测试                   |
-| `pnpm test`                         | 单元 + 集成                                      |
-| `pnpm test:e2e`                     | Playwright；需先构建并配置数据库与 `AUTH_SECRET` |
-| `pnpm verify`                       | 格式、Lint、类型、单元与集成检查                 |
-| `pnpm db:generate`                  | 生成 Prisma Client                               |
-| `pnpm db:migrate:deploy`            | 应用已有迁移                                     |
-| `pnpm db:migrate --name <name>`     | 创建开发迁移                                     |
-| `pnpm db:seed`                      | 执行可重复的 seed                                |
-| `pnpm db:reset`                     | 重置本地数据库并重新 seed（仅本地）              |
-| `pnpm moderator:grant <email>`      | 将已登录过的账户设为平台审核员                   |
-| `pnpm moderator:revoke <email>`     | 撤销平台审核员权限                               |
+| 命令                                | 用途                                                     |
+| ----------------------------------- | -------------------------------------------------------- |
+| `pnpm dev`                          | 本地开发服务器                                           |
+| `pnpm build` / `pnpm start`         | 生产构建与启动                                           |
+| `pnpm format` / `pnpm format:check` | 格式化 / 只检查                                          |
+| `pnpm lint`                         | ESLint，禁止 warning                                     |
+| `pnpm typecheck`                    | TypeScript                                               |
+| `pnpm test:unit`                    | 纯单元测试                                               |
+| `pnpm test:integration`             | 使用真实 PostgreSQL 的集成测试                           |
+| `pnpm test`                         | 单元 + 集成                                              |
+| `pnpm test:e2e`                     | Playwright；需先构建并配置数据库与 `AUTH_SECRET`         |
+| `pnpm verify`                       | 格式、Lint、类型、单元与集成检查                         |
+| `pnpm db:generate`                  | 生成 Prisma Client                                       |
+| `pnpm db:migrate:deploy`            | 应用已有迁移                                             |
+| `pnpm db:migrate --name <name>`     | 创建开发迁移                                             |
+| `pnpm db:seed`                      | 执行可重复的 seed                                        |
+| `pnpm db:reset`                     | 重置本地数据库并重新 seed（仅本地）                      |
+| `pnpm moderator:grant <email>`      | 将已登录过的账户设为平台审核员                           |
+| `pnpm moderator:revoke <email>`     | 撤销平台审核员权限                                       |
+| `pnpm email:outbox`                 | 处理一批到期的通知邮件 outbox（需 `EMAIL_WORKER_TOKEN`） |
 
 第一次运行 Playwright 前安装浏览器：`pnpm exec playwright install chromium`。
 
@@ -145,7 +149,8 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 - `EMAIL_CAPTURE_DIR`：本地捕获目录，默认 `.tmp/mail`。
 - `EMAIL_PROVIDER_API_KEY`、`EMAIL_FROM`：Resend 适配器使用的密钥与发件人；真实密钥只在部署环境设置。
 - `ALLOW_LOCAL_EMAIL_CAPTURE`：仅 Playwright 本地测试服务在 production 模式下允许 `file` 的显式保护值；正常生产不得启用。
-- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M5 均不调用 AI Provider 或对象存储。
+- `EMAIL_WORKER_TOKEN`（M6，可选）：内部 outbox 处理路由与 `pnpm email:outbox` 的共享令牌，至少 16 字符；未配置时内部路由返回 404，通知邮件保持 `pending` 不发送。生产用密钥管理注入，不提交。
+- `EMAIL_*`（其余）、`LLM_*`、`STORAGE_*`：后续 Provider 的预留配置；M0–M6 均不调用 AI Provider 或对象存储。
 - `NEXT_OUTPUT=standalone`：仅容器构建使用，`Dockerfile` 已设置。
 
 `lib/config/env.ts` 在服务端按需校验配置；错误只报告字段名，不回显 URL 或密钥。Auth.js 配置懒初始化，构建阶段不需要数据库或运行时密钥。
@@ -155,7 +160,9 @@ E2E 配置会把 `APP_URL`/`AUTH_URL` 指向该测试 origin，在生产模式�
 ```text
 app/                页面与 Route Handler（只做协议、认证上下文和响应映射）
   api/auth/         Auth.js 认证路由
+  api/internal/     内部运维路由（M6 outbox 处理 `/api/internal/email-outbox/process`，由 `x-worker-token` 保护）
   api/v1/           M1 工作区/成员/邀请 API，M2 `/public/wishes*`、`/public/wish-categories` 与 `/wishes*`，M3 证据/核验/流转/评估/就绪/审核，M4 Brief/确认/发布/撤回/导出、公开机会、承接申请/决策、建造项目 API，M5 进度更新/交付/审核/试用反馈/测试者授权/采用与撤回/公开已采用案例/站内通知 API
+  robots.ts / sitemap.ts  动态 `/robots.txt` 与 `/sitemap.xml`（M6，只列公开路径与公开实体）
   builds/           登录用户的“我的承接”与 `/builds/[projectId]` 项目工作台（交付、审核、进度更新）
   feedback/         试用反馈页 `/feedback/[deliveryId]`
   shipped/          公开已采用案例列表与详情（仅 adopted + public + 未归档 + 公开同意）
@@ -170,9 +177,9 @@ app/                页面与 Route Handler（只做协议、认证上下文和�
   wishes/           `/wishes/[slug]` 匿名公开详情、`/wishes` 我的需求、`/wishes/edit/[wishId]` 私有管理（含证据、流转、评估与 Brief/申请审批面板）
 components/         可访问 UI、认证表单、成员管理、需求卡片/公开视图/Wish 表单与可见性/归档组件、Brief 内容视图/申请表单/页面壳
 lib/auth/           Auth.js 配置
-lib/config/         环境校验
+lib/config/         环境校验与公网地址解析（`getAppUrl`/`absoluteUrl`）
 lib/db/             数据库适配器、健康检查
-lib/http/           统一错误、请求 ID、JSON 校验、同源保护
+lib/http/           统一错误、请求 ID、JSON 校验、同源保护、按 actor 固定窗口限流（`rate-limit.ts`）
 lib/providers/email 邮件端口、本地捕获器与 Resend 适配器
 modules/auth/       Actor、身份映射、Token 工具
 modules/access/     工作区角色策略
@@ -183,9 +190,9 @@ modules/assessment/ 五维评估版本化存储、校验与查询
 modules/brief/      Brief 常量/校验/DTO/错误/Markdown 渲染、Brief 版本/确认/发布/撤回/导出服务、公开机会查询
 modules/build/      承接申请/决策、交付/审核/进度更新校验、DTO 与事务服务
 modules/feedback/   测试者授权、试用反馈与撤回、`AdoptionPolicy m5-v1`、公开 Shipped 查询
-modules/notification/ 站内通知写入、列表与已读
+modules/notification/ 站内通知写入/列表/已读 + M6 邮件 outbox（模板、入队、处理与重试）
 modules/audit/      审计写入（含 wish/证据/评估/brief/申请/项目/授权/交付/反馈实体类型）
-scripts/            运维脚本（如 set-moderator.mjs 平台审核员授权）
+scripts/            运维脚本（set-moderator.mjs 平台审核员授权、process-email-outbox.mjs 触发 outbox 处理）
 prisma/             schema、版本化迁移与 seed
 tests/              单元、真实数据库集成、Playwright E2E
 docs/               产品/工程/ADR/实施状态
@@ -240,12 +247,22 @@ docs/               产品/工程/ADR/实施状态
 - **试用反馈与撤回**：原始需求者或有效授权测试者可在 `/feedback/[deliveryId]` 提交反馈（`GET/POST /api/v1/deliveries/{deliveryId}/feedback`）：是否试用、是否解决核心问题、持续使用意愿与说明；`testerBasis`/授权引用由服务端固化，`solved && !tried` 被拒绝；同一交付同一提交者仅一条有效反馈；未试用或未解决都不算正向；提交者可通过 `POST /api/v1/adoption-feedback/{feedbackId}/withdraw` 软撤回（已撤回保留历史）。
 - **采用 `adopted` 与自动回退**：`AdoptionPolicy m5-v1` 要求至少一条有效正向反馈（已试用且解决核心问题，来自原始需求者或提交时有效授权的测试者，且所在交付为所属项目最新交付、状态 `submitted|accepted`）。仅需求经理可经 `POST /api/v1/wishes/{wishId}/transition` 从 `shipped` 转 `adopted`（不满足返回 409 `ADOPTION_NOT_READY`）；成功写入 `wish_status_history.metadata`（`policyVersion`、`adoptedByFeedbackIds`、`positiveTesterCount`）、审计 `trigger: "adoption_verified"` 并通知 Builder 与正向反馈测试者。撤回最后一条有效正向反馈时，已采用的需求在同事务内自动回退为 `shipped`（系统历史/审计 actor 为空）。
 - **公开 Shipped 案例**：`/shipped` 与 `/shipped/[slug]`（匿名 `GET /api/v1/public/shipped` 与 `/{slug}`）；仅 `adopted + public + 未归档 + 公开同意` 的需求出现；列表按最近采用时间倒序分页，详情展示交付摘要/已知限制/链接与正向反馈/试用反馈计数，不含邮箱、反馈正文或内部用户 ID；不满足或不存在统一 404 `SHIPPED_CASE_NOT_FOUND`。
-- **站内通知**：`GET /api/v1/notifications`（`{items, unreadCount}`）与 `POST /api/v1/notifications/{notificationId}/read`；事件含交付提交/接受/要求修改、反馈提交、被采用、被授权测试者；`/notifications` 页面与导航未读数；仅数据库内通知，无邮件 outbox。
+- **站内通知**：`GET /api/v1/notifications`（`{items, unreadCount}`）与 `POST /api/v1/notifications/{notificationId}/read`；事件含交付提交/接受/要求修改、反馈提交、被采用、被授权测试者；`/notifications` 页面与导航未读数；M5 时点仅数据库内通知，M6 起同步入队邮件 outbox（见下）。
 - **契约与文档**：`api/openapi.yaml` 升至 `version: 1.4.0`，M5 全部路径与显式 DTO schema 冻结（无遗留 `UNIMPLEMENTED` 草案）；`db/schema.sql` 同步 M5 表/约束/部分唯一索引与 `wish_status_history.metadata`；新增 `docs/adr/0007-m5-delivery-feedback-and-adoption.md` 与 `docs/m5-implementation-plan.md`。
-- **边界**：不包含 M6 的邮件 outbox、全路径限流/幂等加固、SEO/可访问性收尾与上线前合规（C-14）；不包含支付、AI（P1）与数据导出/删除 SLA；承接申请撤回与 Brief 版本压缩仍无接口。
+- **边界**：M5 时点的邮件 outbox、全路径限流/幂等加固、SEO/可访问性收尾与上线前合规已在 M6 部分补齐（见下；C-14 合规仍缺）；不包含支付、AI（P1）与数据导出/删除 SLA；承接申请撤回与 Brief 版本压缩仍无接口。
+
+## M6 已提供（本地提交，未推送）
+
+- **邮件 outbox**：6 类业务通知（交付提交/接受/要求修改、反馈提交、被采用、被授权测试者）在业务事务内同时写入 `email_outbox`，固定模板（主题 `[Wish to Ship] <标题>` + 站内通知文案 + `APP_URL` 站内链接），不含反馈正文、他人邮箱或 Token；魔法链接与工作区邀请继续同步发送。`processEmailOutbox` 以 `FOR UPDATE SKIP LOCKED` 领取到期行，成功置 `sent`，失败脱敏记录 `last_error` 并按 1/2/4/8/16 分钟退避（封顶 1 小时），最多 5 次后 `failed`；同时清理 1 天前的限流计数行。内部路由 `POST /api/internal/email-outbox/process` 由 `EMAIL_WORKER_TOKEN` 保护（未配置 404、令牌错误 401、成功 200 计数、异常 503），`pnpm email:outbox` 为触发脚本。
+- **限流与幂等加固**：`rate_limit_counters` 固定窗口按 actor 计数，新增 8 条策略（申请 10/h、交付 10/h、反馈 20/h、进度更新 120/h、测试者授权 60/h、交付审核 120/h、Wish 流转 120/h、工作区邀请 30/h），超限 429 `RATE_LIMITED` + `Retry-After` 且零副作用；申请、交付、反馈三个创建端点支持可选 `Idempotency-Key`（重放返回原资源当前状态、不重复写审计/通知/outbox/不耗限流；同键不同体 409 `IDEMPOTENCY_CONFLICT`；非法 key 400）。
+- **SEO/noindex/可访问性**：`/robots.txt`（禁止私有路径并声明 sitemap）、`/sitemap.xml`（静态公开页 + 公开 Wish/机会/已采用案例，每类上限 5000、异常回退）、`metadataBase`/OpenGraph/Twitter、公开列表页 canonical、`SiteHeader` 导航 `aria-current="page"`；私有页面保持 `noindex, nofollow`。
+- **运维文档**：新增 [docs/OPERATIONS.md](docs/OPERATIONS.md)（环境变量、`pg_dump`/`pg_restore` 备份恢复、迁移与回滚、outbox 定时触发（cron/任务计划/宿主 curl）、失败重查与重排 SQL、保留清理、健康判断、Compose 与原生自部署、反向代理与安全头、`/health` 观测、升级步骤、限流与幂等运维、C-14 上线阻断项）。
+- **契约与迁移**：`20270101000000_m6_outbox_rate_limit`（`email_outbox`、`rate_limit_counters`）；`api/openapi.yaml` 升至 `1.5.0`（8 个写端点补 `429`、三个创建端点补 `Idempotency-Key` 参数）；`db/schema.sql` 同步。
+- **边界**：不含 C-14（隐私政策、条款、数据导出/删除与保留期限）；outbox 无内置定时器，需外部触发；通知列表无分页；`email_outbox` 无自动归档；限流为按 actor 固定窗口；`idempotency_keys` 无 TTL 清理。
 
 ## 贡献与安全
 
 - 所有权限判断必须在服务端；公共 DTO 使用 allowlist，不能直接序列化 ORM 行。工作区与私有 Wish 数据全部是私有的；公共列表/详情只从带显式公开谓词的公共查询读取并映射到精确字段白名单（Wish 12/18 字段、机会 10/18 字段、Shipped 8/12 字段、ShippedDelivery 7 字段），私有详情/列表页设置 `noindex, nofollow`。
+- M6 起：`/sitemap.xml` 与 `/robots.txt` 只输出公开路径与公开实体；通知邮件正文由服务端固定模板生成，不含反馈正文、他人邮箱或 Token；`email_outbox.last_error` 入库前脱敏（邮箱 → `[redacted-email]`，≤300 字符）；内部 outbox 路由仅共享令牌保护且不写入日志；写端点限流/幂等拒绝时不产生任何业务副作用。
 - 不提交真实密钥、个人数据、生产数据库快照或未经核验的市场数字；`.env`、`.tmp`、生成的 Prisma Client、`.next` 与测试报告均被忽略。
 - 每个里程碑完成时运行质量检查并更新 [实施状态](docs/IMPLEMENTATION_STATUS.md)；未通过的检查不能标为完成。

@@ -156,6 +156,19 @@ export class IntegrationFixture {
           { wish: wishScope },
         ],
       };
+      await prisma.emailOutbox.deleteMany({
+        where: {
+          ...(appUserIds.length > 0
+            ? { recipientUserId: { in: appUserIds } }
+            : { id: { in: [] as string[] } }),
+        },
+      });
+      for (const appUserId of appUserIds) {
+        await prisma.$executeRaw`
+          DELETE FROM "rate_limit_counters"
+          WHERE "bucket_key" LIKE ${`%${appUserId}%`}
+        `;
+      }
       await prisma.notification.deleteMany({
         where: {
           ...(appUserIds.length > 0

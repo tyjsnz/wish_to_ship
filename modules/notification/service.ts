@@ -4,6 +4,11 @@ import { AppError } from "@/lib/http/errors";
 import type { Actor } from "@/modules/auth/types";
 import type { WishDbClient } from "@/modules/wish/application/access";
 
+import {
+  enqueueNotificationEmails,
+  type NotificationEmailDraft,
+} from "./outbox-service";
+
 // 2026-12-31 M5 (ADR-0007 §5): minimal in-app notifications written inside business transactions.
 
 export interface NotificationDto {
@@ -31,16 +36,32 @@ export async function createNotifications(
   items: CreateNotificationInput[],
 ): Promise<void> {
   if (items.length === 0) return;
-  await tx.notification.createMany({
-    data: items.map((item) => ({
+  // 2027-01-01 M6 (ADR-0008 §1.1): write in-app notifications and enqueue the
+  // matching email outbox rows in the same transaction.
+  const drafts: NotificationEmailDraft[] = [];
+  for (const item of items) {
+    const created = await tx.notification.create({
+      data: {
+        recipientUserId: item.recipientUserId,
+        eventType: item.eventType,
+        title: item.title,
+        body: item.body,
+        targetType: item.targetType ?? null,
+        targetId: item.targetId ?? null,
+      },
+      select: { id: true },
+    });
+    drafts.push({
+      notificationId: created.id,
       recipientUserId: item.recipientUserId,
       eventType: item.eventType,
       title: item.title,
       body: item.body,
       targetType: item.targetType ?? null,
       targetId: item.targetId ?? null,
-    })),
-  });
+    });
+  }
+  await enqueueNotificationEmails(tx, drafts);
 }
 
 /** Active Wish managers: the personal/workspace creator plus workspace Owner/Admin members. */

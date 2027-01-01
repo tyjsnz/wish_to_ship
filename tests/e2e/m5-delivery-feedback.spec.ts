@@ -41,6 +41,15 @@ test.afterAll(async () => {
         ...(wishIds.length > 0 ? [{ wishId: { in: wishIds } }] : []),
       ],
     };
+    await prisma.emailOutbox.deleteMany({
+      where: { recipientUserId: { in: appUserIds } },
+    });
+    for (const appUserId of appUserIds) {
+      await prisma.$executeRaw`
+        DELETE FROM "rate_limit_counters"
+        WHERE "bucket_key" LIKE ${`%${appUserId}%`}
+      `;
+    }
     await prisma.notification.deleteMany({
       where: { recipientUserId: { in: appUserIds } },
     });
@@ -154,7 +163,12 @@ test.afterAll(async () => {
       where: { actorUserId: { in: appUserIds } },
     });
     await prisma.auditLog.deleteMany({
-      where: { actorUserId: { in: appUserIds } },
+      where: {
+        OR: [
+          { actorUserId: { in: appUserIds } },
+          ...(wishIds.length > 0 ? [{ entityId: { in: wishIds } }] : []),
+        ],
+      },
     });
     await prisma.wish.deleteMany({ where: { id: { in: wishIds } } });
     await prisma.appUser.deleteMany({ where: { id: { in: appUserIds } } });

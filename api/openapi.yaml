@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Wish-to-Ship API
-  version: 1.4.0
+  version: 1.5.0
   description: |-
     API contract for the Wish-to-Ship MVP. All state transitions and access checks
     are enforced server-side. Public endpoints must never expose private workspace data or PII.
 
-    Implementation status (M5 checkpoint, 2026-12-31):
+    Implementation status (M6 checkpoint, 2027-01-01):
     - Implemented and frozen: M1 Workspaces paths, `GET /public/wish-categories`, the M2
       Wish paths (`/public/wishes`, `/public/wishes/{slug}`, `/wishes`, `/wishes/{wishId}`,
       `/wishes/{wishId}/visibility`, `/wishes/{wishId}/archive`), the M3 paths
@@ -23,7 +23,18 @@ info:
       `/wishes/{wishId}/testers/{testerId}/revoke`, `/public/shipped`, `/public/shipped/{slug}`,
       `/notifications`, `/notifications/{notificationId}/read`).
     - Base URL already includes `/api/v1`; path keys below are relative to that server URL.
-    - No UNIMPLEMENTED draft paths remain in M5.
+    - No UNIMPLEMENTED draft paths remain as of M6 (M0-M6 implemented).
+    - M6 hardening: business notification emails are queued in the `email_outbox` table in the
+      same transaction as in-app notifications and delivered by the token-protected internal
+      worker route `POST /api/internal/email-outbox/process` (outside this `/api/v1` contract;
+      returns 404 unless `EMAIL_WORKER_TOKEN` is configured). Magic-link and invitation emails
+      remain synchronous. Application, delivery and feedback creation accept an optional
+      `Idempotency-Key`: replay returns the original resource with no duplicate side effects, a
+      different payload with the same key returns 409 `IDEMPOTENCY_CONFLICT`, and invalid keys
+      return 400. Eight write endpoints are rate limited per actor (429 `RATE_LIMITED` with
+      `Retry-After`, fixed one-hour windows): applications 10, deliveries 10, feedback 20, build
+      updates 120, tester authorization 60, delivery review 120, wish transitions 120, workspace
+      invitations 30.
     - `build_ready` evaluates ReadinessPolicy `m4-v1`: a confirmed, public current Brief of a
       public non-archived Wish satisfies the hard precondition `brief_not_confirmed_public`; a
       Moderator exception may waive only waivable gaps (never the hard preconditions).
@@ -561,6 +572,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /wishes/{wishId}/readiness:
     get:
       tags: [Validation]
@@ -1023,9 +1035,14 @@ paths:
         (otherwise 409 `OPPORTUNITY_NOT_OPEN`), and the Wish owner cannot apply to their own Brief
         (403 `BUILD_ACTION_FORBIDDEN`). At most one application per applicant per Brief (409
         `APPLICATION_DUPLICATE`). A pending application does not change the Wish status and creates no
-        project; writes `build_application.submitted` audit. Portfolio URLs must be http/https (max 5).
+        project; writes `build_application.submitted` audit. Portfolio URLs must be http/https (max 5). Rate limited per actor (`application.create`,
+        10/hour, 429 `RATE_LIMITED`). Supports optional `Idempotency-Key` (scope
+        `application.create`): replay with the same key and payload returns the original
+        application (201) without duplicate audit/side effects or rate-limit consumption; a
+        different payload returns 409 `IDEMPOTENCY_CONFLICT`.
       parameters:
         - $ref: '#/components/parameters/BriefId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1048,6 +1065,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /briefs/{briefId}/applications/{applicationId}/decision:
     post:
       tags: [Builder]
@@ -1202,6 +1220,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /build-projects/{projectId}/deliveries:
     get:
       tags: [Deliveries]
@@ -1244,12 +1263,16 @@ paths:
         each `DeliveryAcceptanceResult`. On success the project becomes `submitted`, the Wish
         aggregate becomes `shipped` when no project is still `in_progress`, project history is
         appended, `delivery.submitted` is audited, and `delivery_submitted` notifications are sent
-        to the Wish manager(s).
+        to the Wish manager(s). Rate limited per actor (`delivery.create`, 10/hour, 429
+        `RATE_LIMITED`). Supports optional `Idempotency-Key` (scope `delivery.create`): replay with
+        the same key and payload returns the original delivery and project (201) without duplicate
+        side effects; a different payload returns 409 `IDEMPOTENCY_CONFLICT`.
       parameters:
         - name: projectId
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1272,6 +1295,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /deliveries/{deliveryId}/review:
     post:
       tags: [Deliveries]
@@ -1288,7 +1312,8 @@ paths:
         `shipped`; adoption is a separate manager transition). `request_changes` sets the delivery to
         `changes_requested`, the project back to `in_progress`, and an aggregate `shipped` Wish back
         to `building`. Both append project history, audit `delivery.reviewed`, and notify the
-        builder (`delivery_accepted` or `delivery_changes_requested`).
+        builder (`delivery_accepted` or `delivery_changes_requested`). Rate limited per actor
+        (`delivery.review`, 120/hour, 429 `RATE_LIMITED`).
       parameters:
         - name: deliveryId
           in: path
@@ -1316,6 +1341,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /deliveries/{deliveryId}/feedback:
     get:
       tags: [Feedback]
@@ -1360,12 +1386,17 @@ paths:
         most one active feedback per delivery; duplicates return 409 `FEEDBACK_DUPLICATE`.
         Strict `FeedbackCreate`; the server derives `testerBasis` and `testerAuthorizationId`
         (never client-supplied), audits `adoption_feedback.submitted` and notifies Wish managers
-        (`feedback_submitted`, excluding the actor).
+        (`feedback_submitted`, excluding the actor). Rate limited per actor (`feedback.create`,
+        20/hour, 429 `RATE_LIMITED`). Supports optional `Idempotency-Key` (scope
+        `feedback.create`): replay with the same key and payload returns the original feedback
+        (201) without duplicate side effects; a different payload returns 409
+        `IDEMPOTENCY_CONFLICT`.
       parameters:
         - name: deliveryId
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1387,6 +1418,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /adoption-feedback/{feedbackId}/withdraw:
     post:
       tags: [Feedback]
@@ -1466,7 +1498,8 @@ paths:
         `VALIDATION_ERROR`); a currently active authorization for the same user returns 409
         `TESTER_ALREADY_AUTHORIZED`. `note` is optional (up to 300 characters). Writes
         `wish.tester_authorized` audit, stores the authorization with `grantedBy`, and notifies the
-        tester (`tester_authorized`). The owner is implicitly qualified and never needs a row.
+        tester (`tester_authorized`). The owner is implicitly qualified and never needs a row. Rate
+        limited per actor (`tester.authorize`, 60/hour, 429 `RATE_LIMITED`).
       parameters:
         - $ref: '#/components/parameters/WishId'
       requestBody:
@@ -1490,6 +1523,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /wishes/{wishId}/testers/{testerId}/revoke:
     post:
       tags: [Testers]
@@ -1830,6 +1864,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '502': { description: Invitation recorded but email delivery failed; invitation stays pending }
   /workspaces/{workspaceSlug}/invitations/{invitationId}/revoke:
     post:
@@ -1989,7 +2024,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     TooManyRequests:
-      description: Wish creation or evidence submission rate limit exceeded (code RATE_LIMITED, details.retryAfterSeconds present)
+      description: Per-actor rate limit exceeded (code RATE_LIMITED, details.retryAfterSeconds present); includes M2/M3 wish and evidence creation and the M6 write policies (applications, deliveries, feedback, build updates, tester authorization, delivery review, wish transitions, workspace invitations).
       headers:
         Retry-After:
           description: Seconds until the caller can retry

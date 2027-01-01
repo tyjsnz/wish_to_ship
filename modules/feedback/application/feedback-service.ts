@@ -1,6 +1,7 @@
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { hasPrismaErrorCode } from "@/lib/db/errors";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import { parseInput } from "@/lib/http/validation";
 import { writeAudit } from "@/modules/audit/audit";
 import type { Actor } from "@/modules/auth/types";
@@ -21,9 +22,16 @@ import {
   type WishDbClient,
 } from "@/modules/wish/application/access";
 import {
+  canonicalizeJson,
+  lockActorRowForCreate,
+  parseIdempotencyKeyHeader,
+  sha256Hex,
+} from "@/modules/wish/application/wish-service";
+import {
   canManageWish,
   canViewPrivateWish,
 } from "@/modules/wish/application/policy";
+import { idempotencyConflict } from "@/modules/wish/errors";
 import type { TesterBasis } from "../constants";
 import { feedbackDuplicate, feedbackNotFound } from "../errors";
 import {
@@ -39,6 +47,8 @@ import {
 } from "../validation";
 import { evaluateAdoptionForWish } from "./adoption-policy";
 import { findActiveTesterAuthorization } from "./tester-service";
+
+const FEEDBACK_IDEMPOTENCY_SCOPE = "feedback.create";
 
 // 2026-12-31 M5 (ADR-0007 §2.4/§2.6): tester feedback submission, withdrawal (with immediate
 // adoption re-evaluation) and scoped reads. Feedback is append-only; withdrawal is a soft flag.
@@ -143,14 +153,59 @@ export async function submitFeedback(
   actor: Actor,
   deliveryId: string,
   input: unknown,
-  meta: { requestId?: string } = {},
+  meta: { requestId?: string; idempotencyKeyHeader?: string | null } = {},
 ): Promise<{ feedback: AdoptionFeedbackDto }> {
   const parsed: FeedbackCreateInput = parseInput(feedbackCreateSchema, input);
   if (!isUuid(deliveryId)) {
     throw deliveryNotFound();
   }
+  const idempotencyKey = parseIdempotencyKeyHeader(meta.idempotencyKeyHeader);
+  const keyHash = idempotencyKey ? sha256Hex(idempotencyKey) : null;
+  const requestHash = keyHash
+    ? sha256Hex(
+        canonicalizeJson({
+          deliveryId: deliveryId.toLowerCase(),
+          triedProduct: parsed.triedProduct,
+          solvedCoreProblem: parsed.solvedCoreProblem,
+          continuedUseIntent: parsed.continuedUseIntent,
+          feedback: parsed.feedback,
+        }),
+      )
+    : null;
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await lockActorRowForCreate(tx, actor.id);
+    if (keyHash && requestHash) {
+      const existing = await tx.idempotencyKey.findUnique({
+        where: {
+          actorUserId_scope_keyHash: {
+            actorUserId: actor.id,
+            scope: FEEDBACK_IDEMPOTENCY_SCOPE,
+            keyHash,
+          },
+        },
+      });
+      if (existing) {
+        if (existing.requestHash !== requestHash) {
+          throw idempotencyConflict();
+        }
+        const original = existing.resourceId
+          ? await tx.adoptionFeedback.findUnique({
+              where: { id: existing.resourceId },
+              include: FEEDBACK_INCLUDE,
+            })
+          : null;
+        if (
+          !original ||
+          original.deliveryId !== deliveryId ||
+          original.submittedBy !== actor.id
+        ) {
+          throw feedbackNotFound();
+        }
+        return { feedback: toFeedbackDto(original) };
+      }
+    }
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.feedbackCreate);
     const ctx = await loadDeliveryContext(tx, deliveryId);
     if (!ctx) {
       throw deliveryNotFound();
@@ -274,6 +329,19 @@ export async function submitFeedback(
         targetId: delivery.id,
       })),
     );
+
+    if (keyHash && requestHash) {
+      await tx.idempotencyKey.create({
+        data: {
+          actorUserId: actor.id,
+          scope: FEEDBACK_IDEMPOTENCY_SCOPE,
+          keyHash,
+          requestHash,
+          wishId: wish.id,
+          resourceId: created.id,
+        },
+      });
+    }
 
     return { feedback: toFeedbackDto(created) };
   });

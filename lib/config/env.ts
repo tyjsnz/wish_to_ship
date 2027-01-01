@@ -43,6 +43,7 @@ const serverEnvSchema = z
     EMAIL_FROM: optionalNonEmpty(z.string().min(3)),
     EMAIL_CAPTURE_DIR: optionalNonEmpty(z.string().min(1)),
     ALLOW_LOCAL_EMAIL_CAPTURE: optionalNonEmpty(z.enum(["true", "false"])),
+    EMAIL_WORKER_TOKEN: optionalNonEmpty(z.string().min(16)),
   })
   .superRefine((value, context) => {
     if (

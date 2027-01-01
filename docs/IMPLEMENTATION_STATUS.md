@@ -1,136 +1,141 @@
 # Implementation Status
 
 - Project: Wish-to-Ship
-- Milestone: **M5 — 交付、试用反馈、采用与公开 Shipped 案例（本地关口全部通过；容器运行时未补验）**
-- Date: 2026-12-31
+- Milestone: **M6 — 发布准备与加固（邮件 outbox、限流/幂等加固、SEO/noindex/可访问性、运维文档；本地关口全部通过；不含 C-14 合规）**
+- Date: 2027-01-01
 - Agent / Owner: WorkBuddy 本地会话
-- Next milestone: **M6 尚未开始**（需用户明确授权；上线前须处理 C-14 与 C-12 的 M6 部分）
-- Git 状态：M0/M1 已在 `origin/main`；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、**M5 仅做本地 Conventional Commit，均未推送 `origin/main`，因此 GitHub Actions 未运行、远端 CI 未验证**。
+- Next milestone: **无（M0–M6 已按已接受 ADR 实现）；上线前需完成 C-14 合规与部署后验证**
+- Git 状态：M0/M1 已在 `origin/main`；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 本地提交 `97d4fb4`、**M6 仅做本地 Conventional Commit，均未推送 `origin/main`，因此 GitHub Actions 未运行、远端 CI 未验证**。
 
 ## Completed
 
-### M5（本次检查点）
+### M6（本次检查点，2027-01-01）
 
-- [x] 迁移（2 条，均已应用到主库与 fresh 临时库）：
-  - `20261231020000_m5_delivery_feedback`：`wish_status_history.metadata`（JSONB NOT NULL DEFAULT `'{}'` + `jsonb_typeof = 'object'` CHECK）；`wish_tester_authorizations`（`granted_by`、`note` 1–300、`revoked_at`/`revoked_by` 成对一致性 CHECK、`revoke_reason` 1–500、部分唯一 `(wish_id, tester_user_id) WHERE revoked_at IS NULL`）；`build_updates`（无 visibility；`body` 5–5000、`status_label` ≤80）；`deliveries`（`brief_version ≥ 1`、四个 URL ≤500、`demo_url`/`release_url` 至少一个、`summary` 20–5000、`known_limitations` 2–3000、`run_instructions` 2–5000、`acceptance_results` JSONB 数组、状态 `submitted|accepted|changes_requested`、`reviewed_by/reviewed_at` 一致性、`review_note` CHECK）；`adoption_feedback`（`tester_basis ∈ wish_owner|authorized_tester` 与 `tester_authorization_id` 一致性 CHECK、`feedback` 10–5000、`withdrawal_reason` 1–500、`NOT (solved_core_problem AND NOT tried_product)`、部分唯一 `(delivery_id, submitted_by) WHERE withdrawn_at IS NULL`）；`notifications` 及全部 FK/索引；新增 `wish_status_history_metadata_check`。
-  - `20261231020001_m5_delivery_review_note_fix`：修正 `deliveries_review_note_check` 为三分支（`submitted` 且 `review_note IS NULL`；`accepted` 且空或 ≤3000；`changes_requested` 且 10–3000），使新提交的 `submitted` 交付可插入。
-- [x] 进度更新（`modules/build/application/delivery-service.ts`、`/api/v1/build-projects/{projectId}/updates`）：仅项目 builder 可提交（经理 403 `BUILD_ACTION_FORBIDDEN`、其余 404 `PROJECT_NOT_FOUND`）；需求未归档且项目为 `in_progress|submitted`（否则 409 `DELIVERY_STATE_CONFLICT`）；strict `{ statusLabel? ≤80, body 5–5000 }`；无 visibility 字段、不写审计、不发通知；`GET` 由 builder 与需求经理读取，`{ items: BuildUpdate[] }` 最新在前。
-- [x] 交付提交与审核：
-  - `POST /api/v1/build-projects/{projectId}/deliveries`（仅 builder）：项目 `in_progress`、需求 `building` 且未归档、Brief 当前版本已确认（否则 409 `DELIVERY_STATE_CONFLICT`）；strict `DeliveryCreate`（`demoUrl`/`releaseUrl` 至少一个、仅 http/https ≤500 且无凭据、`summary` 20–5000、`knownLimitations` 2–3000、`runInstructions` 2–5000、`acceptanceResults` 恰好覆盖 `0..n-1` 且不重复、失败项需 2–1000 的 `note`）；服务端把 Brief 当前版本的 Given/When/Then 快照写入每条 `AcceptanceResult`；201 `{ delivery, project }`；同事务把项目置 `submitted`、聚合需求状态、写项目历史、`delivery.submitted` 审计、通知需求经理（`delivery_submitted`）。
-  - `POST /api/v1/deliveries/{deliveryId}/review`（仅需求经理）：builder 403、平台 Moderator 对公开未归档需求 403、不可见/非法 404 `DELIVERY_NOT_FOUND`；仅可审核该项目最新交付且交付与项目均为 `submitted`（否则 409 `DELIVERY_STATE_CONFLICT`）；strict `{ decision: accept|request_changes, reviewNote? }`（`request_changes` 必填 10–3000；`reject` 非法）；`accept` → 交付 `accepted`、项目 `accepted`（需求保持 `shipped`，不触发 `adopted`）；`request_changes` → 交付 `changes_requested`、项目回 `in_progress`、聚合需求 `shipped → building`；两者均写项目历史、`delivery.reviewed` 审计并通知 builder（`delivery_accepted`/`delivery_changes_requested`）；返回 `{ delivery, project }`。
-  - `GET /api/v1/build-projects/{projectId}/deliveries` 与 `GET /api/v1/build-projects/{projectId}` 工作台视图（`getProjectWorkbenchForActor`，含项目、角色、需求、当前 Brief 验收标准、项目状态历史、进度更新、交付列表；项目 builder 或需求经理可见，其余 404 `PROJECT_NOT_FOUND`）。
-- [x] 聚合状态映射（`modules/wish/application/state-mapping.ts`、`transition-policy.ts`）：仅当需求当前为 `building|shipped` 时重算：任一项目 `in_progress` → `building`；否则任一项目 `submitted|accepted` → `shipped`；状态变化写需求历史（含 metadata）与 `wish.transitioned` 审计。M5 手动转换图为 `build_ready → archived`、`building → archived`、`shipped → adopted | archived`、`adopted → archived` 及 M4 其他边；`build_ready → building`、`building → shipped`、`shipped → building`、`adopted → shipped` 为系统边，手动调用返回 409 `WISH_STATE_CONFLICT` 并给出准确提示。
-- [x] 测试者授权（`modules/feedback/application/tester-service.ts`、`/api/v1/wishes/{wishId}/testers`、`.../testers/{testerId}/revoke`）：仅需求经理可读面板与授权/撤回（公开未归档需求上平台 Moderator 403、不可见 404、非 UUID 403）；仅需求为 `build_ready|building|shipped|adopted` 且未归档可授权（否则 409 `WISH_STATE_CONFLICT`）；owner 隐式具备资格、不建授权行；`userId` 必须为已注册用户（404 `TESTER_USER_NOT_FOUND`）、不能是 owner（400 `VALIDATION_ERROR`）、已有有效授权 409 `TESTER_ALREADY_AUTHORIZED`；`POST` 201 `{ tester }`，写 `wish.tester_authorized` 审计与 `tester_authorized` 通知；撤回为软标记（`revokedAt/revokedBy/revokeReason`），幂等返回 `{ tester }`，不影响已提交反馈；面板返回 `{ owner, testers, candidates }`，候选来自该需求 `trial_opt_in` 证据参与者（排除 owner 与有效授权者）。
-- [x] 试用反馈与采用策略（`modules/feedback/application/feedback-service.ts`、`adoption-policy.ts`、`/api/v1/deliveries/{deliveryId}/feedback`、`/api/v1/adoption-feedback/{feedbackId}/withdraw`）：
-  - `POST`：仅 owner（`testerBasis = wish_owner`、`testerAuthorizationId = null`）或有效授权测试者（`authorized_tester` + 授权 id）可提交；builder 或非 owner 且无授权 403 `BUILD_ACTION_FORBIDDEN`；不可见/非法 404 `DELIVERY_NOT_FOUND`；需求已归档、非项目最新交付或交付状态非 `submitted|accepted` 时 409 `DELIVERY_STATE_CONFLICT`；同一交付同一提交者只允许一条有效反馈（否则 409 `FEEDBACK_DUPLICATE`）；strict `FeedbackCreate` 拒绝客户端自报 `testerBasis`/`isAuthorizedTester` 等，`solvedCoreProblem=true && triedProduct=false` 400；201 `{ feedback }`；写 `adoption_feedback.submitted` 审计并通知需求经理（`feedback_submitted`，排除操作者）。
-  - `GET`：经理读全部（含已撤回）；提交者只读自己的；builder 与其他可见但未授权者 403；不可见 404。
-  - `POST .../withdraw`：仅提交者（非提交者的经理/公开 Moderator 403 `BUILD_ACTION_FORBIDDEN`，其余不可见 404 `FEEDBACK_NOT_FOUND`）；已撤回幂等；写 `adoption_feedback.withdrawn` 审计；若需求为 `adopted` 则同事务重评估 `AdoptionPolicy m5-v1`，不再满足时把需求自动回退为 `shipped`，写 `wish_status_history`（`actorUserId = null`、`metadata { trigger: "feedback_withdrawn", withdrawnFeedbackId, policyVersion }`）与 `wish.transitioned` 审计（actor null、`governanceScope: "system"`）；返回 `{ feedback, wish: { id, status } }`。
-  - `AdoptionPolicy m5-v1` 唯一必需条件 `authorized_positive_feedback`：存在有效（未撤回）且 `triedProduct = true && solvedCoreProblem = true` 的反馈，提交者为 owner 或提交时有效授权的测试者，所属交付为该项目最新交付且状态 `submitted|accepted`，且项目属于该需求。
-- [x] `adopted` 转换与通知（`modules/wish/application/wish-transition-service.ts`、`modules/notification/service.ts`）：仅需求经理可从 `shipped` 手动转 `adopted`（Moderator、builder、测试者、普通成员 403；公开未归档需求上非经理得 403 `WISH_ACTION_FORBIDDEN`，私有不可见 404 `WISH_NOT_FOUND`）；未满足策略 409 `ADOPTION_NOT_READY`，details 含 `{ policyVersion, missingRequirements }`；成功时在 `wish_status_history.metadata` 写入 `{ policyVersion, adoptedByFeedbackIds, positiveTesterCount }`，审计 `wish.transitioned` 带 `trigger: "adoption_verified"`，并向该项目 builders 与正向反馈测试者发送 `wish_adopted` 通知。`GET /api/v1/notifications` 返回 `{ items, unreadCount }`（仅本人、最新在前）；`POST /api/v1/notifications/{notificationId}/read` 幂等返回 `{ notification }`，非本人 404 `NOTIFICATION_NOT_FOUND`。
-- [x] 公开 Shipped 案例（`modules/feedback/application/shipped-service.ts`、`/api/v1/public/shipped`、`/api/v1/public/shipped/{slug}`）：匿名；仅需求 `status = adopted`、`visibility = public`、`archivedAt = null`、`publicConsentAt != null`；列表按最近 `shipped → adopted` 历史时间倒序再按 id 倒序，分页 `{ items, page, limit, total }`（`limit` 默认 20、最大 50）；详情取该需求最新 `accepted` 否则最新 `submitted` 的交付作为 7 字段 `ShippedDelivery`，并给出 `builderDisplayName`、`positiveTesterCount`、`trialTesterCount`；`ShippedCaseSummary` 8 字段、`ShippedCaseDetail` 12 个顶层字段，不含邮箱、反馈正文或内部用户 ID；不满足或不存在 404 `SHIPPED_CASE_NOT_FOUND`。
-- [x] 页面与交互闭环：
-  - `/builds/[projectId]`（登录）：`ProjectWorkbench` 客户端组件——builder 交付表单（逐项验收标准通过/未通过 + 失败说明）、进度更新表单；经理交付审核表单（`accept`/`request_changes` + 说明）；交付列表（http/https 链接带 `noopener noreferrer nofollow`、验收结果快照、审核说明、试用反馈入口 `/feedback/[deliveryId]`）；进度更新与项目状态历史。
-  - `/feedback/[deliveryId]`（登录）：`DeliveryFeedbackPanel`——试用反馈表单（未试用时禁用并清空“解决核心问题”）、反馈列表（有效/已撤回、testerBasis、正向标签）、提交者撤回与需求自动回退提示。
-  - `/wishes/edit/[wishId]` 新增 `TesterAuthorizationPanel`（列出 owner、有效/已撤回授权、从候选授权、撤回）；`/builds` 链接到项目工作台。
-  - `/shipped` 改为真实公开案例列表（分页、空态、条数）；新增 `/shipped/[slug]` 详情（交付物链接、完成说明、已知限制、正向反馈/试用反馈计数与说明）；`/notifications` 站内通知列表（未读数、标记已读、关联页面跳转）；`SiteHeader` 增加“通知 (n)”并显示 `M5 · 交付与采用`；工作区外壳移除“交付 · M5”占位，改为“通知”与“已交付案例”；`/shipped` 不再是无数据占位。
-- [x] 合约与文档：`api/openapi.yaml` 升至 `version: 1.4.0`（44 个路径、74 个 schema、56 个唯一 operationId、89 处 `$ref` 全部可解析）：删除全部 `UNIMPLEMENTED` 草案，冻结 M5 新路径与 `BuildUpdateCreate`/`BuildUpdate`/`DeliveryAcceptanceInput`/`DeliveryAcceptanceResult`/`DeliveryCreate`/`Delivery`/`DeliveryReviewInput`/`WishTester`/`TesterGrantInput`/`TesterRevokeInput`/`TesterCandidate`/`TesterPanelView`/`FeedbackCreate`/`FeedbackWithdrawInput`/`AdoptionFeedback`/`ShippedDelivery`/`ShippedCaseSummary`/`ShippedCaseDetail`/`Notification` 等 schema（全部 `additionalProperties: false`，显式 DTO 的 `required` 与属性一致且无 `allOf`），更新 `/wishes/{wishId}/transition` 为 M5 手动图与 `AdoptionPolicy m5-v1` 说明。`db/schema.sql` 同步 M5 表/约束/部分唯一索引与 `metadata` 列。新增 `docs/adr/0007-m5-delivery-feedback-and-adoption.md`（已接受）与 `docs/m5-implementation-plan.md`。
+裁决与范围见 `docs/adr/0008-m6-release-readiness.md`（已接受）、`docs/m6-implementation-plan.md`；用户确认发信通道选 A（先完成代码与本地捕获，真实投递留作部署后验证）、M6 范围选 B（技术加固 + 邮件 outbox + SEO/可访问性 + 备份恢复/自部署文档，**不含 C-14**）。
+
+- [x] 迁移 `20270101000000_m6_outbox_rate_limit`（第 8 条，已应用到主库与 fresh 临时库）：
+  - `email_outbox`：`id`、`event_type`、`recipient_user_id`（FK `app_users(id) ON DELETE CASCADE`）、`recipient_email`（入队快照）、`subject`、`body_text`、`status ∈ pending|sent|failed`、`attempts`、`max_attempts`（默认 5）、`next_attempt_at`、`last_error`（脱敏 ≤300）、`dedupe_key UNIQUE`（`notification:<notificationId>`）、`sent_at`、时间戳；索引 `(status, next_attempt_at)`、`(recipient_user_id)`；CHECK 含 `(status='sent') = (sent_at IS NOT NULL)`、`attempts>=0 AND max_attempts>0 AND attempts<=max_attempts`、subject 1–200、body 1–5000、recipient_email ≥3、dedupe_key 1–200。
+  - `rate_limit_counters`：PK `(bucket_key, window_start)`、`count`、`updated_at` 与 CHECK（`count > 0`、bucket_key 非空）。
+  - 新表共 9 条 CHECK，`prisma/schema.prisma` 与 `db/schema.sql` 同步。
+- [x] 邮件 outbox（仅业务通知）：
+  - 入队：`modules/notification/service.ts` 的 `createNotifications` 在同一业务事务内逐条创建 `notifications` 后调用 `enqueueNotificationEmails(tx, drafts)`；6 类事件 `delivery_submitted`、`delivery_accepted`、`delivery_changes_requested`、`feedback_submitted`、`wish_adopted`、`tester_authorized`；收件人 `deletedAt` 非空或无有效邮箱则跳过；`dedupe_key = notification:<notificationId>` 防重复。登录魔法链接与工作区邀请仍同步发送，不走 outbox。
+  - 模板（`modules/notification/email-template.ts`）：主题 `[Wish to Ship] <标题>`（≤200），正文为站内通知文案 + `APP_URL` 下的站内链接（`wish → /wishes/edit/{id}`、`delivery → /feedback/{id}`、`build_project → /builds/{id}`，否则 `/notifications`）+ 固定页脚；不含反馈正文、他人邮箱或 Token；正文 ≤5000。
+  - 处理（`modules/notification/outbox-service.ts`）：`processEmailOutbox({provider?, limit?, now?})` 单事务内 `FOR UPDATE SKIP LOCKED` 领取到期 `pending`（默认 20、上限 100），逐条 `EmailProvider.send({kind: "notification", ...})`；成功置 `sent`、`attempts+1`、`sent_at`；失败 `attempts+1`、`last_error` 脱敏（邮箱替换 `[redacted-email]`、≤300），未达 `max_attempts` 时退避 1/2/4/8/16 分钟（上限 1 小时）保持 `pending`，达到则 `failed`；同一事务顺带清理 `rate_limit_counters` 中 `window_start < now - 1d` 的行；返回 `{ claimed, sent, retried, failed }`。
+  - 受保护内部路由 `POST /api/internal/email-outbox/process`：`EMAIL_WORKER_TOKEN` 未配置 → 404 `NOT_FOUND`；缺失/不匹配 `x-worker-token`（`timingSafeEqual`）→ 401 `WORKER_UNAUTHORIZED`；成功 200 返回计数；异常 503 `EMAIL_OUTBOX_UNAVAILABLE`；响应 `cache-control: no-store`；不在 `/api/v1` 公开契约内。
+  - `scripts/process-email-outbox.mjs`（`pnpm email:outbox`）按 `APP_URL` 与此 token 调用该路由，失败退出码 1。
+- [x] 限流加固（`lib/http/rate-limit.ts`）：
+  - 固定窗口 DB 计数器 `rate_limit_counters`（`INSERT ... ON CONFLICT DO UPDATE SET count = count + 1 RETURNING count`），按 actor 计桶 `${policy}:${actorUserId}`，超限返回 429 `RATE_LIMITED` + `details.retryAfterSeconds` + `Retry-After` 头。
+  - `RATE_LIMITS` 8 条新策略：`application.create` 10/h、`delivery.create` 10/h、`feedback.create` 20/h、`build_update.create` 120/h、`tester.authorize` 60/h、`delivery.review` 120/h、`wish.transition` 120/h、`workspace.invite` 30/h；既有 `wish.create`（20/h）与 `evidence.create`（60/h）不变。限流在事务内、写入之前执行，被拒绝时不产生业务行、审计、通知或 outbox。
+- [x] 幂等加固：三个创建端点支持可选 `Idempotency-Key`（`POST .../applications`、`POST .../deliveries`、`POST .../feedback`，scope 分别为 `application.create`、`delivery.create`、`feedback.create`，复用 `idempotency_keys` 与 `resource_id`）：同键同请求体（规范化哈希，含路径资源 id）重放返回原资源（201）且不重复写审计/通知/outbox、不消耗限流额度；同键不同请求体 409 `IDEMPOTENCY_CONFLICT`；非法 key 400 `VALIDATION_ERROR`（`fields["Idempotency-Key"]`）；重放返回资源当前状态而非历史快照。
+- [x] SEO / noindex / 可访问性：
+  - `app/robots.ts`（`force-dynamic`）：allow `/`，disallow `/api/`、`/workspaces`、`/notifications`、`/moderation`、`/builds`、`/feedback`、`/submit`、`/sign-in`、`/invitations`、`/wishes/edit/`，并声明 `Sitemap: ${APP_URL}/sitemap.xml` 与 `Host`。
+  - `app/sitemap.ts`：静态公开页 `/`、`/discover`、`/validated`、`/build-opportunities`、`/shipped` + 公开未归档 Wish `/wishes/{slug}` + 公开且需求 `build_ready` 的已确认 Brief `/build-opportunities/{briefId}` + `adopted + public + 未归档 + 公开同意` 的 `/shipped/{slug}`；每类上限 5000，数据库异常时回退静态项。
+  - `lib/config/site.ts` 的 `getAppUrl`/`absoluteUrl`（非法或缺省回退 `http://localhost:3000`）；`app/layout.tsx` 增加 `metadataBase`、`openGraph`、`twitter`；5 个公开列表页（`/`、`/discover`、`/validated`、`/build-opportunities`、`/shipped`）加 `alternates.canonical`。
+  - 新增客户端 `components/layout/nav-link.tsx`（`usePathname` 设 `aria-current="page"`），`SiteHeader` 桌面与移动导航统一使用；徽标更新为 `M6 · 发布准备`。
+- [x] 运维文档与配置：新增 `docs/OPERATIONS.md`（运行形态与必需环境变量、`pg_dump -Fc` 备份与 `pg_restore` 恢复、迁移与回滚、outbox 触发方式含 cron/Compose 宿主 curl/Windows 任务计划、重试与失败重查/重排 SQL、保留清理、健康判断、邮件隐私、Compose 与原生 Node 自部署、反向代理与安全头、`/health` 观测、升级步骤、限流与幂等运维、§7 上线阻断项 C-14、§8 已知运维限制）；`.env.example`、`ops/.env.example`、`compose.yaml` 增加可选 `EMAIL_WORKER_TOKEN`（≥16 字符，未配置时内部路由 404）。
+- [x] 契约与文档：`api/openapi.yaml` 升至 `version: 1.5.0`（44 路径、74 schema、56 个唯一 operationId，全部 `$ref` 可解析）：info 说明更新为 M6 checkpoint 与 M6 加固口径（内部 outbox 路由不在 `/api/v1` 契约内、魔法链接/邀请同步发送、幂等与限流清单）；8 个写端点补充 `429` 响应（共 10 处 `'429'`），三个创建端点新增可选 `Idempotency-Key` 参数与说明；`db/schema.sql` 同步 M6 两张表与约束。
 - [x] 测试：
-  - 新增 `tests/unit/m5-delivery-feedback.test.ts`（交付/审核/进度更新/授权/反馈校验与 strict 拒绝、`computeAggregateWishStatus` 矩阵、`toDeliveryDto` 15 键、`toFeedbackDto` 12 键、Shipped summary 8 键 / detail 12 键 / delivery 7 键）；重写 `tests/unit/m3-transition-readiness.test.ts` 为 M5 手动图与系统边断言。
-  - 新增 `tests/integration/m5-delivery-feedback.test.ts`（3 个长用例：完整生命周期覆盖 AT-016–AT-020、多项目聚合与交付重提交、授权守卫与归档/状态冲突）；更新 `tests/support/integration-fixtures.ts` 清理顺序（notifications → adoption_feedback → build_updates → deliveries → tester_authorizations）；`m4-brief-opportunities.test.ts` 的 `buildProject.count()` 改为按 `briefId` 作用域计数，避免并行 worker 串扰。
-  - 新增 `tests/e2e/m5-delivery-feedback.spec.ts`（owner/builder/tester 三身份：API 准备机会与 Brief → provider 申请、owner 接受 → builder 在 `/builds/[projectId]` 提交交付、owner 审核接受 → owner 授权测试者 → tester 在 `/feedback/[deliveryId]` 提交正向反馈 → owner 转 `adopted` → 匿名 `/shipped` 与 `/shipped/[slug]` 可见 → owner 收到通知 → tester 撤回后需求自动回退 `shipped`、公开案例 404）；`tests/e2e/m4-brief-opportunities.spec.ts` afterAll 补充 M5 表清理；`public-shell.spec.ts` 徽标断言改为 `M5 · 交付与采用`。
-- [x] 边界：M5 未实现 M6（全路径限流/幂等加固、SEO/noindex/可访问性收尾、邮件 outbox）、支付、AI、数据导出/删除 SLA；站内通知只写 `notifications` 表，不发送邮件；未改变 Apache-2.0 `LICENSE`；未提供承接申请撤回接口与 Brief 版本压缩接口。
+  - 新增 `tests/unit/m6-release-readiness.test.ts`（12 用例）：邮件模板目标路径/固定模板无邮箱/未知目标回退/主题与正文截断、退避序列与封顶、错误脱敏、dedupe key、8 条限流策略与桶 key/重试秒数、`rateLimitedError`、`getAppUrl`。
+  - 新增 `tests/integration/m6-release-readiness.test.ts`（6 用例）：outbox 入队/处理/送达（内存 provider 校验 kind/to/subject/text/metadata）、失败脱敏与重试直到 `failed` 后不再领取、跳过无邮箱/已删用户、内部 worker 路由 404/401/200、8 策略中的申请/交付/反馈限流 429 与副作用零增量、三个端点的幂等重放/冲突/非法 key。
+  - 新增 `tests/e2e/m6-release-readiness.spec.ts`（4 用例）：`/robots.txt` 与 `/sitemap.xml` 内容、公开页无 `noindex` 与 `noindex` 页、390px 无横向溢出、`aria-current="page"`、匿名调用内部 outbox 路由 401。
+  - 测试清理：`tests/support/integration-fixtures.ts`、`tests/e2e/m4-brief-opportunities.spec.ts`、`tests/e2e/m5-delivery-feedback.spec.ts`、`tests/e2e/m1-auth-workspaces.spec.ts`、`tests/e2e/m2-wishes.spec.ts`、`tests/e2e/m3-governance.spec.ts` 补齐 `email_outbox` 与 `rate_limit_counters` 清理（m4/m5 另按 `entityId` 清理系统 actor 的 `wish.transitioned` 审计）；`vitest.config.ts` 增加 `fileParallelism: false`（集成测试共享真实库，避免 M6 测试的 outbox/限流计数与其他文件互相干扰）；`playwright.config.ts` 为 E2E 服务设置测试用 `EMAIL_WORKER_TOKEN`。
+- [x] 边界：**不含 C-14**（隐私政策、服务条款、数据导出/删除接口与保留期限）；不在本次验证真实 Resend/SMTP 投递与 Docker 容器运行时；邀请与魔法链接不走 outbox；通知列表无分页；`email_outbox` 无自动归档/保留策略（见 `docs/OPERATIONS.md` §5 清理 SQL）；`email_outbox` 仅在部署方配置定时任务（cron/任务计划/宿主 curl）后才会被处理；不改变 M0–M5 任何已确认业务口径，未引入支付或 AI。
+
+### M5（既有检查点，回归通过）
+
+- 迁移（2 条）：`20261231020000_m5_delivery_feedback`（`wish_status_history.metadata`、`wish_tester_authorizations`、`build_updates`、`deliveries`、`adoption_feedback`、`notifications` 及约束/部分唯一索引/FK）与 `20261231020001_m5_delivery_review_note_fix`。
+- 进度更新（仅 builder）与交付提交（`demo`/`release` 至少一个、说明/已知限制/运行说明/逐项验收且服务端快照 Given/When/Then）与经理审核（仅最新交付，`accept`/`request_changes`，`accept` 不触发 `adopted`）；`building ↔ shipped` 聚合映射；Wish 级测试者授权/软撤回（owner 隐式）；试用反馈（`tester_basis` 服务端固化、同交付同提交者仅一条有效、撤回软标记）；`AdoptionPolicy m5-v1` 与 `shipped → adopted` 经理手动转换、撤回最后有效正向反馈自动回退 `shipped`（系统历史/审计 actor 为 null）；公开 Shipped 案例（`adopted + public + 未归档 + 公开同意`，显式 DTO 白名单）；站内通知（列表/未读数/已读）。裁决见 `docs/adr/0007-m5-delivery-feedback-and-adoption.md`。
 
 ### M4（既有检查点，回归通过）
 
-- [x] 迁移 `20261231010000_m4_brief_build`：`briefs`、`brief_versions`、`build_applications`、`build_projects`、`build_project_status_history`。
-- [x] Brief 每 Wish 一个、不可变版本（上限 50）、完整性校验、确认/发布/撤回/锁定、Markdown 导出；首次保存自动 `validated → brief_draft`；仅 `canManageWish` 可管理，平台 Moderator 不管理 Brief。
-- [x] `validated → brief_draft → build_ready` 接通与 `ReadinessPolicy m4-v1`；公开机会列表/详情（匿名、统一条件、404 不可区分）；承接申请 `pending` 不建项目，经理接受同事务创建 `in_progress` 项目 + 项目历史 + Wish 转 `building`，同 Brief 可多项目；页面 `/build-opportunities*`、`/builds` 与 Brief/申请审批面板。
+- 迁移 `20261231010000_m4_brief_build`：`briefs`、`brief_versions`（不可变、上限 50）、`build_applications`、`build_projects`、`build_project_status_history`；Brief 确认/发布/撤回/锁定/导出，`validated → brief_draft → build_ready` 与 `ReadinessPolicy m4-v1`；公开建造机会（匿名，统一条件）与承接申请/决策（接受同事务创建 `in_progress` 项目并推进需求到 `building`）。裁决见 `docs/adr/0006-m4-brief-and-build-opportunities.md`。
 
 ### M3（既有检查点，回归通过）
 
-- [x] 迁移 `20261231000000_m3_evidence_validation`：`evidence`（8 类证据 CHECK）、`opportunity_assessments`、`idempotency_keys.resource_id`。
-- [x] 证据 strict 校验/人工核验/承诺类去重/限流/幂等、公开证据摘要（`PublicWishSummary` 12 字段、`PublicWishDetail` 18 字段）、受控状态机与分诊、五维评估、`/moderation` 队列与详情、`/wishes/edit/[wishId]` 治理面板、`/validated` 真实列表、`pnpm moderator:grant|revoke`。
+- 迁移 `20261231000000_m3_evidence_validation`：`evidence`（8 类证据 CHECK）、`opportunity_assessments`、`idempotency_keys.resource_id`；证据 strict 校验/人工核验/承诺类去重/限流/幂等、公开证据摘要、受控状态机与分诊、五维评估、`/moderation` 队列与详情、`/validated` 真实列表、`pnpm moderator:grant|revoke`。裁决见 `docs/adr/0005-m3-evidence-triage-and-assessment.md`。
 
 ### M2（既有检查点，回归通过）
 
-- [x] 迁移 `20261230000000_m2_wishes`：`wish_categories`、`wishes`、`wish_status_history`、`idempotency_keys`、`pg_trgm`；seed 仅幂等 upsert 10 个类别。
-- [x] 公开需求市场（搜索/筛选/分页）、需求录入与管理、显式公开同意、专用归档、幂等与 20 次/小时创建限流、12/18/26 字段 DTO 白名单。
+- 迁移 `20261230000000_m2_wishes`：`wish_categories`、`wishes`、`wish_status_history`、`idempotency_keys`、`pg_trgm`；seed 仅幂等 upsert 10 个类别；公开需求市场（搜索/筛选/分页）、需求录入与管理、显式公开同意、专用归档、幂等与 20 次/小时创建限流、12/18/26 字段 DTO 白名单。裁决见 `docs/adr/0004-m2-wish-market-and-consent.md`。
 
 ### M1（既有检查点，回归通过）
 
-- [x] Auth.js v5 beta 数据库会话 + 邮箱魔法链接（开发/测试 `.tmp/mail`，生产 Resend 适配器未验证）；`auth_*`、`app_users`、工作区/成员/邀请/审计表；Owner/Admin/Member 策略、最后 Owner 保护、所有权转移、邀请哈希/过期/单次/邮箱匹配；`/sign-in`、`/workspaces*`、`/invitations/[token]`。远端历史：M1 `f2eac9b` Actions run 50689927195 success。
+- Auth.js v5 beta 数据库会话 + 邮箱魔法链接（开发/测试 `.tmp/mail`，生产 Resend 适配器未验证）；`auth_*`、`app_users`、工作区/成员/邀请/审计表；Owner/Admin/Member 策略、最后 Owner 保护、所有权转移、邀请哈希/过期/单次/邮箱匹配；`/sign-in`、`/workspaces*`、`/invitations/[token]`。远端历史：M1 `f2eac9b` Actions run 50689927195 success。
 
 ### M0（既有检查点，保留）
 
-- [x] Next.js 16 App Router + React 19 + strict TypeScript + Tailwind 4 + ESLint/Prettier + Vitest/Playwright + Prisma 7 + PostgreSQL 17；统一错误包络、请求 ID、脱敏日志、真实数据库 `/health`、响应式公共壳、Docker/Compose 文件与 CI；历史标签 `m0-foundation`（`8515e17`）。
+- Next.js 16 App Router + React 19 + strict TypeScript + Tailwind 4 + ESLint/Prettier + Vitest/Playwright + Prisma 7 + PostgreSQL 17；统一错误包络、请求 ID、脱敏日志、真实数据库 `/health`、响应式公共壳、Docker/Compose 文件与 CI；历史标签 `m0-foundation`（`8515e17`）。
 
 ## Not completed
 
-- [ ] **M6 未开始**：全路径限流与幂等加固、邮件 outbox（站内通知目前仅写 `notifications` 表）、完整契约与安全回归、SEO/noindex 与移动端/可访问性收尾、上线前合规项。支付、AI（P1）、数据导出/删除 SLA（C-14）仍属后续。
+- [ ] **C-14 上线阻断项未做**：隐私政策、服务条款、账号/数据导出与删除端点、数据保留期限与真实法务审查（按用户确认的 M6 范围 B 排除，见 `docs/OPERATIONS.md` §7）。
+- [ ] **真实邮件投递未验证**：无生产 Resend Key；本地用 `EMAIL_PROVIDER=file` 捕获与集成测试内存 provider 验证 outbox 成功/失败/重试/跳过锁定；真实投递与退信处理由部署方在非生产环境验证。
 - [ ] **容器运行时仍未验证**：本机 Docker daemon/引擎不可用；仅 `docker compose config --quiet` 通过。
-- [ ] **真实 Resend 投递未验证**：无生产 API Key，本地使用 `EMAIL_PROVIDER=file`；M5 站内通知不经过邮件通道。
-- [ ] **GitHub Actions 未验证 M2/M3/M4/M5**：均只做本地提交、未 `git push`。
-- [ ] **未关闭的冲突**：C-12 的 M6 部分（邮件 outbox 等未做项）、C-14（上线前法律/隐私/数据导出删除）。已在 M5 关闭：C-09（Wish 级测试者授权、owner 隐式、`tester_basis` 服务端固化、`AdoptionPolicy m5-v1`、撤回重评估）、C-10（交付必填 demo/release ≥1 + 说明/已知限制/运行说明/逐项验收，审核仅 `accept`/`request_changes`，`building ↔ shipped`/`shipped → adopted` 聚合映射）、C-12 的 M5 部分（OpenAPI 1.4.0 冻结全部 M5 路径与 schema，无遗留未实现草案）。已在 M4 关闭：C-06、C-08、C-03/C-04 的 M4 部分。
-- [ ] **验收测试边界**：AT-001–AT-025 已在本地实测通过；AT-016–AT-020 由 M5 单元/集成/E2E 覆盖（原 Deferred 状态已解除）。
-- [ ] **M5 已知边界**：`adopted` 只能由需求经理经 `/transition` 从 `shipped` 进入，接受交付永不会自动采用；同一交付同一提交者仅一条有效反馈（撤回后可重新提交）；仅项目最新交付可审核/可提交反馈；测试者授权仅在需求处于 `build_ready|building|shipped|adopted` 且未归档时允许；撤回测试者授权不追溯已提交反馈；公开 Shipped 列表只含 `adopted + public + 未归档 + 有公开同意` 的需求，需求被归档或转私有后即刻不可见；站内通知为最小实现（每次渲染头部查询未读数，无邮件 outbox/分页）。承接申请 `withdrawn` 状态仍无接口；Brief 50 版本上限无压缩接口。
+- [ ] **outbox 处理需要外部触发**：未内置常驻 worker/进程内定时器；需部署方配置 cron、Windows 任务计划或宿主 curl `POST /api/internal/email-outbox/process`（见 `docs/OPERATIONS.md` §4）。未配置 `EMAIL_WORKER_TOKEN` 时路由 404，通知邮件只会留在 `pending`（不会丢失）。
+- [ ] **GitHub Actions 未验证 M2–M6**：均只做本地提交、未 `git push`。
+- [ ] **未关闭的冲突**：C-14（上线前法律/隐私/数据导出删除）。已在 M6 关闭：C-12 的 M6 部分（邮件 outbox、全路径限流与幂等加固、SEO/noindex 与可访问性收尾，按 ADR-0008）。更早已关闭：C-09、C-10（M5）、C-12 的 M5 部分（OpenAPI 1.4.0 冻结 M5 契约）、C-06、C-08、C-03/C-04 的 M4 部分、C-01、C-02、C-05、C-07、C-13 等（详见 `docs/IMPLEMENTATION_PLAN.md` §5）。
+- [ ] **验收测试边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖，M6 未改动其业务口径）。
+- [ ] **M6 已知边界**：outbox 仅覆盖 6 类业务通知，魔法链接与邀请仍同步发送；通知列表无分页；`email_outbox` 无自动归档与保留策略（运维文档提供清理 SQL）；限流为固定窗口计数（非滑动窗口/分布式限流器），按 actor 而非 IP；幂等重放返回资源当前状态而非快照；重复提交同一业务（不同 `Idempotency-Key`）仍由各自业务唯一约束兜底；`/sitemap.xml` 每类上限 5000 且为动态生成（未做缓存/分片）；内部 outbox 路由仅靠共享 token 保护，无 IP 白名单或 mTLS；M6 不包含 C-14。
+- [ ] **M5 已知边界（保留）**：`adopted` 只能由需求经理经 `/transition` 从 `shipped` 进入，接受交付永不会自动采用；仅项目最新交付可审核/可提交反馈；同一交付同一提交者仅一条有效反馈；测试者授权仅在 `build_ready|building|shipped|adopted` 且未归档时允许；撤回授权不追溯已提交反馈；公开 Shipped 列表只含 `adopted + public + 未归档 + 公开同意`；承接申请 `withdrawn` 无接口；Brief 50 版本上限无压缩接口。
 
 ## Tests executed
 
-以下均为 **2026-12-31（Asia/Shanghai）本轮 M5 最终代码**的实际执行结果；未执行或未通过的检查不标为通过。
+以下均为 **2027-01-01（Asia/Shanghai）本轮 M6 最终代码**的实际执行结果；未执行或未通过的检查不标为通过。
 
 | Command | Result | Notes |
 |---|---|---|
 | `prettier --check .` | 通过（exit 0） | 先 `prettier --write .` 再检查，全部匹配。 |
 | `eslint . --max-warnings=0` | 通过（exit 0） | 0 warning。 |
 | `tsc --noEmit` | 通过（exit 0） | strict + `noUncheckedIndexedAccess`，0 错误。 |
-| unit（`vitest run tests/unit`） | 通过 | **16 个文件、111 个测试**（新增 `m5-delivery-feedback`；`m3-transition-readiness` 改为 M5 图与系统边断言）。 |
-| integration（真实 PostgreSQL 17.12） | 通过 | **13 个文件、58 个测试**（新增 `m5-delivery-feedback` 3 个长用例；M4 计数作用域修正）。 |
-| `next build` | 通过（exit 0） | 所有页面/路由均为动态（ƒ），包含 `/builds/[projectId]`、`/feedback/[deliveryId]`、`/notifications`、`/shipped`、`/shipped/[slug]` 与全部 M5 API 路由。 |
-| E2E `E2E_PORT=3100 ... test:e2e --trace=off --workers=4` | 通过（exit 0） | **15 个 Chromium 测试全部通过（20.7s）**：health 1 + public-shell 5 + m1 1 + m2 4 + m3-governance 2 + m4-brief-opportunities 1 + 新增 `m5-delivery-feedback` 1。`--trace=off --workers=4` 用于规避本机沙箱 50 次批量删除守卫，未修改测试断言或 Playwright 配置。 |
-| Fresh 空临时库 `migrate deploy` + `seed` ×2 | 通过 | 临时库 `wishship_m5_fresh_tv7o0mui` 应用 M0→M5 共 **7 条迁移**（含 `20261231020001_m5_delivery_review_note_fix`）；seed 连续两次幂等；实测 `auth_users=0`、`app_users=0`、`workspaces=0`、`wishes=0`、`evidence=0`、`opportunity_assessments=0`、`wish_status_history=0`、`briefs=0`、`brief_versions=0`、`build_applications=0`、`build_projects=0`、`build_project_status_history=0`、`wish_tester_authorizations=0`、`build_updates=0`、`deliveries=0`、`adoption_feedback=0`、`notifications=0`、`audit_logs=0`、`idempotency_keys=0`、`wish_categories=10`；`wish_status_history.metadata` 为 `jsonb NOT NULL DEFAULT '{}'`；两条部分唯一索引存在；验证了在 fresh 库上可插入 `status='submitted'` 的新交付（`review_note` CHECK 生效），随后 ROLLBACK；临时库已 DROP。 |
-| 主库测试后残留检查 | 通过 | `wish_tester_authorizations`/`build_updates`/`deliveries`/`adoption_feedback`/`notifications`/`build_projects`/`wish_status_history`/`wishes` 均为 0；`auth_users`/`app_users` 各 1 为真实账户 `tyjsnz@gmail.com`；`audit_logs=7` 为 2026-12-30 早期手工测试残留（1 条 `workspace.created` + 6 条 `wish.transitioned`），本轮未新增。 |
-| OpenAPI 校验 | 通过 | PyYAML 解析成功：`version: 1.4.0`，**44 个路径、74 个 schema、56 个唯一 operationId、89 处 `$ref` 全部可解析**；M5 路径方法齐全、公开 Shipped 两个操作 `security: []`、无 `UNIMPLEMENTED`、M5 schema 严格且键数正确。 |
+| unit（`vitest run tests/unit`） | 通过 | **17 个文件、123 个测试**（新增 `m6-release-readiness` 12 用例）。 |
+| integration（真实 PostgreSQL 17.12） | 通过 | **14 个文件、64 个测试**（新增 `m6-release-readiness` 6 用例；`fileParallelism: false`）。 |
+| `next build` | 通过（exit 0） | 编译成功；路由表含 `ƒ /api/internal/email-outbox/process`、`ƒ /robots.txt`、`ƒ /sitemap.xml` 与既有页面/API。 |
+| E2E `E2E_PORT=3100 ... test:e2e --trace=off --workers=4` | 通过（exit 0） | **19 个 Chromium 测试全部通过（20.5s，最终回归；此前一轮 25.6s）**：health 1 + public-shell 5 + m1 1 + m2 4 + m3-governance 2 + m4-brief-opportunities 1 + m5-delivery-feedback 1 + 新增 `m6-release-readiness` 4。 |
+| Fresh 空临时库 `migrate deploy` + `seed` ×2 | 通过 | 临时库 `wishship_m6_fresh_9849ip23` 应用 M0→M6 共 **8 条迁移**（含 `20270101000000_m6_outbox_rate_limit`）；seed 连续两次幂等（`wish_categories=10`）；实测 M6 新表列、9 条 CHECK、`email_outbox` 索引（`email_outbox_dedupe_key_key`、`email_outbox_pkey`、`email_outbox_recipient_user_id_idx`、`email_outbox_status_next_attempt_at_idx`）、`dedupe_key` 重复被唯一索引拒绝、`status='sent'` 无 `sent_at` 被 CHECK 拒绝、`rate_limit_counters` upsert 计数到 2；临时库已 DROP。 |
+| 主库测试后残留检查 | 通过（已清理） | 业务表与 `notifications`/`email_outbox`/`idempotency_keys` 均为 0；`app_users=1` 为真实账户 `tyjsnz@gmail.com`；发现 3 行孤儿 `rate_limit_counters`（actor 已删除的测试桶）已删除，并为 m1/m2/m3 E2E 补充限流计数清理、为 m4/m5 E2E 补充按 `entityId` 清理系统 actor（撤回自动回退产生）的 `wish.transitioned` 审计，最终回归后 `rate_limit_counters=0` 且无新增孤儿审计；`audit_logs=12` 为 2026-12-30～2026-12-31 早期手工/测试遗留的只追加历史行（对应实体已不存在），按只追加口径保留未删。 |
+| OpenAPI 校验 | 通过 | PyYAML 解析成功：`version: 1.5.0`，**44 个路径、74 个 schema、56 个唯一 operationId、全部 `$ref` 可解析**；`'429'` 共 10 处；三个创建端点含 `IdempotencyKey` 参数；`EvidenceCreate` 8 个 strict 分支与 M3 冻结路径未变。 |
 | `docker compose config --quiet` | 通过（exit 0） | 仅静态配置校验，不等于容器运行时通过。 |
 | GitHub Actions | 未运行（不声称通过） | 仅本地提交、未推送。 |
 
-### M5 测试覆盖摘要
+### M6 测试覆盖摘要
 
-- 单元：交付/审核/进度更新/授权/反馈校验（URL 仅 http/https 且无凭据、demo/release 至少一个、失败项需 note、重复序号拒绝、strict 拒绝 `status`/`reviewNote`/`testerBasis`/`visibility`、`request_changes` 需 10–3000 note、`solved && !tried` 拒绝）、`computeAggregateWishStatus` 矩阵、显式 DTO 键集合（Delivery 15、Feedback 12 不含提交者 id/授权 id、Shipped 8/12/7、Update 6、Notification 8）。
-- 集成（真实 PG）：进度更新权限/状态/长度；交付提交校验、快照、项目 `submitted`、Wish 聚合 `shipped`、审计与通知；审核 `accept` 后 Wish 仍 `shipped`、重复审核 409；无有效正向反馈转 `adopted` 409 `ADOPTION_NOT_READY`，builder/tester/Moderator 403；测试者面板与授权/撤回/候选消耗/通知/审计；反馈权限、`tester_basis`、授权引用、重复 409、owner 隐式 `wish_owner`、读取范围；`adopted` 成功时 history metadata（`adoptedByFeedbackIds`、`positiveTesterCount`、`policyVersion`）、审计 `trigger: "adoption_verified"`、通知 builder 与正向测试者；公开 Shipped 列表/详情字段白名单且不含邮箱/反馈正文；撤回权限、测试者撤回后仍 `adopted` 且幂等、owner 撤回最后正向反馈后自动回退 `shipped`（历史 actor null + metadata、审计 actor null）并下架公开案例；通知 API 标记已读 404/200/幂等；授权撤回不追溯反馈；多项目聚合（同层接受 → 交付接受仍 `building` → 第二项目交付 `shipped` → `request_changes` 回 `building` → 重新提交回 `shipped`）；旧交付反馈/审核 409、最新交付反馈 201；归档后授权 409；非 UUID/非法 id 的 403/404 口径。
-- E2E：完整主链路（API 准备机会/Brief → builder 申请、owner 接受 → builder 在项目工作台提交交付 → owner 审核接受 → owner 授权测试者 → tester 提交正向反馈 → owner 转 `adopted` → 匿名 `/shipped` 列表与详情可见 → owner 通知页出现记录 → tester 撤回后需求回退 `shipped`、匿名详情 404）；`afterAll` 清理全部 M5 表。
+- 单元：邮件主题/正文模板与目标路径（UUID 校验、未知目标回退 `/notifications`、无邮箱泄漏、主题 200 截断、正文 5000 截断）；重试退避 1/2/4/8/16 分钟与 1 小时封顶；错误脱敏（邮箱 → `[redacted-email]`、≤300、空值默认文案）；dedupe key 形态；8 条限流策略值与固定窗口桶 key/`retryAfterSeconds`；`rateLimitedError` 状态码/`Retry-After`/details；`getAppUrl` 回退。
+- 集成（真实 PG）：`tester_authorized` 通知同事务入队 `email_outbox`（收件人为测试者邮箱、主题正文不含他人邮箱）、`processEmailOutbox` 用内存 provider 验证送达与 metadata、二次处理 `claimed=0`；失败时 `last_error` 脱敏、退避、到期前不领取、连续失败 5 次后 `failed` 且次日不再领取；无邮箱/已删用户跳过入队；内部路由无 token 404、无头/错 token 401、正确 token 200 且 `claimed = sent + retried + failed`；申请/交付/反馈预置计数到上限后下一次 429 `RATE_LIMITED` + `Retry-After` 且业务行/审计/通知/outbox 零增量、其他 actor 不受影响；三个创建端点幂等重放同 id 且无额外副作用、不同请求体 409 `IDEMPOTENCY_CONFLICT`、非法 key 400 `VALIDATION_ERROR`。
+- E2E：`/robots.txt` 含关键 `Disallow` 与 `Sitemap`；`/sitemap.xml` 含公开静态页且不含私有/API 路径；公开页无 `robots noindex`、`/sign-in` 与未登录重定向页有 `noindex`；390px 视口下公开列表页无横向溢出且有 `main#main-content`；1280px 下导航当前项 `aria-current="page"`；匿名调用内部 outbox 路由 401 `WORKER_UNAUTHORIZED`。
 
 ## Security and privacy checks
 
-- **授权在服务端**：交付/审核/进度更新均在事务内锁项目或 Wish 行并重新读取角色；测试者授权/撤回、反馈提交/撤回、`adopted` 转换均服务端校验；`tester_basis` 与 `tester_authorization_id` 只由服务端写入，客户端字段被 strict schema 拒绝。
-- **公共/私有 DTO 分离**：`ShippedCaseSummary` 8 字段、`ShippedCaseDetail` 12 个顶层字段、`ShippedDelivery` 7 字段均显式 allowlist，不含邮箱、反馈正文、提交者/内部用户 ID；`DeliveryFeedbackView` 中他人反馈仅在是经理或反馈本人时返回，`AdoptionFeedback` 不含 `submittedBy` 用户 id 与授权 id；公开 Shipped 查询 SQL 强制 `adopted + public + 未归档 + 公开同意`。
-- **不可区分 404**：不可见或非法项目/交付/反馈/通知/公开案例均返回同一 404（`PROJECT_NOT_FOUND`/`DELIVERY_NOT_FOUND`/`FEEDBACK_NOT_FOUND`/`NOTIFICATION_NOT_FOUND`/`SHIPPED_CASE_NOT_FOUND`）；公开未归档需求上的平台 Moderator 越权返回 403 而非暴露私有信息。
-- **状态与审计**：`building ↔ shipped`、`shipped → building`、`adopted → shipped` 只能由系统聚合或撤回触发；每次状态变化同事务写 `wish_status_history`（含 metadata）与 `audit_logs`；拒绝/越权不产生状态或历史；撤回反馈导致自动回退时历史与审计的 actor 为 null 并带触发 metadata。
-- **输入边界**：所有 M5 写端点使用 Zod `.strict()`；URL 仅 http/https、≤500 且拒绝 `user:pass@`；`acceptanceResults` 被服务端按当前 Brief 版本校验与快照；Markdown/HTTP 链接在前端渲染时经 `safeHttpUrl` 过滤并加 `noopener noreferrer nofollow`。
-- **日志与审计**：不记录反馈正文、交付说明正文或邮箱；审计 `changeSummary` 仅记录 id、状态、布尔标记与计数；通知正文由服务端固定文案生成。
+- **授权在服务端**：M6 限流与幂等均在服务端事务内执行；内部 outbox 路由仅在 `EMAIL_WORKER_TOKEN` 已配置且 `x-worker-token` 常量时间比较通过时可用，未配置一律 404；幂等键按 actor 行锁串行化，重放校验资源归属后才返回。
+- **公共/私有 DTO 分离**：未改动既有公共 DTO 白名单（Wish 12/18、机会 10/18、Shipped 8/12/7）；`/sitemap.xml` 与 `/robots.txt` 只列出公开页面与公开实体 slug，不输出私有路径、邮箱或内部 ID。
+- **邮件隐私**：outbox 只存站内通知文案与站内链接，不存反馈正文、他人邮箱或 Token；`last_error` 入库前脱敏并截断；日志只记 `outboxId`、事件类型、尝试次数与错误名，不记收件人地址。
+- **不泄漏敏感信息**：`getAppUrl` 对非 http(s) 值回退默认地址；内部路由响应与脚本错误只输出状态码/错误码；`x-worker-token` 与 `EMAIL_WORKER_TOKEN` 均不写入日志。
+- **输入边界**：M6 未新增业务写请求体字段；`Idempotency-Key` 头长度/字符受限，非法 400 且不触发业务副作用；限流 `Retry-After` 与 `details.retryAfterSeconds` 一致。
+- **测试隔离**：集成测试共享真实库时串行执行（`fileParallelism: false`）；所有测试仅在 `@example.test` 命名空间内创建并清理 `email_outbox` 与 `rate_limit_counters`，不触碰真实账户数据。
 
 ## Environment / setup deviations (this machine)
 
-- 默认 PATH 的 `node` 为 v22.23.4（本会话使用中）；pnpm 12.4.1 通过 `node .tmp/tooling/pnpm11-tool/node_modules/pnpm/bin/pnpm.mjs` 调用，并需 `PATH="$PWD/.tmp/pw-shim:$PATH"` 提供嵌套 `pnpm` 垫片；E2E 需 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers"`。
+- 默认 PATH 的 `node` 为 v22.23.4；pnpm 12.4.1 通过 `node .tmp/tooling/pnpm11-tool/node_modules/pnpm/bin/pnpm.mjs` 调用，并需 `PATH="$PWD/.tmp/pw-shim:$PATH"` 提供嵌套 `pnpm` 垫片；E2E 需 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers"`。
 - 项目根目录带有低完整性标签，目录内 `.exe` 无法执行（退出码 5）。已对 `.tmp/playwright-browsers`、Prisma engines、esbuild、`.tmp/tooling/pg17`、`.tmp/bin` 执行 `icacls /setintegritylevel M /T`（只在被忽略目录内，未改项目根 ACL）。
-- 本机沙箱对 Node 的文件删除有“每轮 50 次批量删除需确认”守卫：`pnpm build` 清理旧 `.next` 与 Playwright 默认 10 并发写/删 trace 产物时可能被拦截。规避方式：构建前用 `cmd /c rmdir /s /q .next`；E2E 前清理 `test-results`/`playwright-report` 并以 `--trace=off --workers=4` 运行；或在新的会话轮次运行。这是本机沙箱行为，不是应用缺陷。
-- 原生 PostgreSQL **17.12** 位于 `127.0.0.1:5432`（二进制 `.tmp/tooling/pg17/pgsql/bin`，数据目录 `.tmp/pgdata`），连接串从本地忽略的 `.env` 读取。
-- 端口 3000 用于本地 dev server（当前已运行）；E2E 使用 `E2E_PORT=3100`（`next start`）。3001 为另一项目，未触碰。
+- 本机沙箱对 Node 的文件删除有“每轮 50 次批量删除需确认”守卫：E2E 前清理 `test-results`/`playwright-report` 并以 `--trace=off --workers=4` 运行；`cmd /c rmdir /s /q .next` 在本轮被安全策略拦截，直接 `next build` 成功。这是本机沙箱行为，不是应用缺陷。
+- 原生 PostgreSQL **17.12** 位于 `127.0.0.1:5432`（二进制 `.tmp/tooling/pg17/pgsql/bin`，数据目录 `.tmp/pgdata`），连接串从本地忽略的 `.env` 读取；本轮开始时服务未运行，用 `pg_ctl -D .tmp/pgdata start` 启动。
+- 端口 3000 用于本地 dev server；E2E 使用 `E2E_PORT=3100`（`next start`）。3001 为另一项目，未触碰。
 - Docker daemon 不可用；容器运行时未验证。真实 Resend 未配置。
+- Git Bash 中 Python heredoc 会破坏字符串里的 `\n`（本轮曾导致 `playwright.config.ts` 出现字面 `/n` 并触发 TS1161），修改此类文件应改用编辑器工具或多行三引号。
 
 ## Risks / assumptions
 
-- **站内通知为最小实现**：通知在业务事务内写入 `notifications` 表，种子事件为 `delivery_submitted`、`delivery_accepted`、`delivery_changes_requested`、`feedback_submitted`、`wish_adopted`、`tester_authorized`；无邮件 outbox、无分页、头部未读数每次渲染实时查询。数据量增大后需要分页/归档策略与 outbox（属 M6）。
-- **聚合映射的适用范围**：只有需求当前为 `building|shipped` 时才按项目重算（`in_progress` → `building`、否则 `submitted|accepted` → `shipped`）；`adopted` 后不因新增项目或交付自动改变，只能经反馈撤回回退或经理手动归档。若产品希望 `adopted` 后再有新交付时回退，需改 ADR 与聚合规则，而不是放宽当前实现。
-- **并发与锁序**：写操作统一按 Wish → 项目 → 交付（或项目 → 交付）顺序加行锁；同一交付同一提交者的有效反馈、同一需求同一测试者的有效授权由部分唯一索引兜底，服务层捕获 `P2002` 映射为 409。
-- **中文检索扩展性**：1–2 字短词可能无法有效命中 trigram 索引；当前数据规模毫秒级通过，真实规模压测仍待做。
-- **Brief 锁定与公开机会生命周期**：需求进入 `build_ready` 后 Brief 不可编辑/撤回；接受申请进入 `building` 后公开机会不再列出（按 ADR-0006 §3 口径）。
-- **申请撤回与版本上限**：DB 枚举允许 `withdrawn`，但 M4/M5 未提供申请撤回接口；Brief 最多 50 个版本，暂无压缩/归档接口。
+- **outbox 依赖外部调度**：进程内没有常驻 worker；若部署方忘记配置 cron/任务计划，通知邮件会停留在 `pending`（站内通知不受影响）。`docs/OPERATIONS.md` §4 给出 `pnpm email:outbox`、cron 与宿主 curl 三种方式；建议调度间隔 1 分钟，并对 `failed` 数量设置监控。
+- **outbox 无保留策略**：`sent`/`failed` 行会持续累积，运维文档提供按时间清理 SQL；当前未做自动归档或分区。
+- **限流为固定窗口**：窗口边界可能有约 2 倍瞬时通过量，且按 actor 而非 IP；匿名/未登录端点不使用该表（登录魔法链接与邀请另有既有机制）。多实例部署共享同一 PostgreSQL 计数行，不依赖内存状态。
+- **幂等语义**：重放返回资源当前状态；同一逻辑请求若换用不同 `Idempotency-Key` 不属于重放，仍由业务唯一约束（如重复申请 409、同交付同人反馈 409）兜底；`idempotency_keys` 无 TTL 清理。
+- **Resend 与 file 捕获差异**：`kind: "notification"` 在 `file` 捕获器中只写 JSON 文件；真实 Resend 的退信/速率限制仅能通过 `last_error` 与日志观测，未做退信回调。
+- **SEO 动态生成**：`/sitemap.xml` 每次请求查询数据库，大表规模下需加缓存或预生成；`robots.txt` 依赖 `APP_URL`，部署时务必配置为真实 https 域名。
+- **聚合映射、并发锁序与中文检索等 M5/M3 风险仍适用**（见上轮记录与 ADR-0005～0007）。
 - **Docker / Resend / 远端 CI**：均未验证；`compose.yaml` 本地默认 `EMAIL_PROVIDER=file` 仅限本地。
-- **策略版本**：`ReadinessPolicy` 版本 `m4-v1`；`AdoptionPolicy` 版本 `m5-v1`。新增条件或改阈值须升版本并在文档记录。
 
 ## Next actions
 
-1. **停在 M6 之前**：未经用户明确授权不开始 M6 加固、邮件 outbox、上线前合规或 P1/P2 功能。
-2. M6 范围（按 `docs/IMPLEMENTATION_PLAN.md` §6 依赖矩阵与 C-14）：全路径错误/限流/幂等加固、邮件 outbox 与真实投递验证、完整契约与安全回归、SEO/noindex 与移动端/可访问性收尾、隐私政策/条款/数据导出删除（C-14）等上线阻断项。
-3. 在有 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`、邮件卷与登录；在有真实 Resend key 的非生产环境验证投递；用户授权后再 `git push` 并记录新 commit 的实际 Actions 结果。
-4. 如后续有真实用户使用，优先关注：项目工作台上手体验、站内通知的及时性与未读计数、公开 Shipped 案例的展示质量、多项目并行时聚合状态的可理解性。
+1. **上线前（C-14）**：起草并评审隐私政策与条款、实现账号/数据导出与删除端点并明确保留期限（`docs/OPERATIONS.md` §7 已列为上线阻断项）；这是部署到公网前的必要步骤。
+2. **部署后验证**：在非生产环境用真实 Resend（或后续 SMTP）验证 outbox 送达与失败重试；配置 `EMAIL_WORKER_TOKEN` 与定时调度（cron/任务计划/宿主 curl）；在存在 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`、`pnpm email:outbox` 与 `/robots.txt`、`/sitemap.xml` 的 `APP_URL` 一致性。
+3. **推送授权**：用户明确同意后再 `git push`，并记录 M2–M6 新 commit 的实际 GitHub Actions 结果；不要移动既有标签。
+4. **后续可选改进（未授权不做）**：通知列表分页、`email_outbox` 保留与归档、outbox 调度内置化（独立 worker 进程或平台定时任务）、邀请/魔法链接走 outbox、`Idempotency-Key` 过期清理、限流滑动窗口。

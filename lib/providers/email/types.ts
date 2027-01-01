@@ -1,4 +1,5 @@
-export type EmailKind = "auth_magic_link" | "workspace_invitation";
+export type EmailKind =
+  "auth_magic_link" | "workspace_invitation" | "notification";
 
 export interface EmailMessage {
   kind: EmailKind;

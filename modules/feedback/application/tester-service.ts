@@ -1,6 +1,7 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { hasPrismaErrorCode } from "@/lib/db/errors";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import { parseInput, validationError } from "@/lib/http/validation";
 import { writeAudit } from "@/modules/audit/audit";
 import type { Actor } from "@/modules/auth/types";
@@ -186,6 +187,7 @@ export async function authorizeTester(
   }
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.testerAuthorize);
     try {
       await lockWishRow(tx, wishId);
     } catch {

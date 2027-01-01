@@ -27,6 +27,7 @@
     "db:reset": "prisma migrate reset --force",
     "moderator:grant": "node scripts/set-moderator.mjs",
     "moderator:revoke": "node scripts/set-moderator.mjs --revoke",
+    "email:outbox": "node scripts/process-email-outbox.mjs",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "dependencies": {

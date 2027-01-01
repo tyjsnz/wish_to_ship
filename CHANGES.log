@@ -203,3 +203,43 @@
   - OpenAPI：PyYAML 解析成功，version 1.4.0，44 个路径、74 个 schema、56 个唯一 operationId、89 处 $ref 全部可解析；无 UNIMPLEMENTED 草案；M5 schema 均为 additionalProperties: false 且字段数/必填一致
   - 未验证：Docker 容器运行时（daemon 不可用，仅 docker compose config --quiet 通过）、真实 Resend 投递、GitHub Actions（M2–M5 均只本地提交未 push）
   - 仅本地 Conventional Commit，未执行 git push
+
+[2027-01-01] M6：发布准备与加固（邮件 outbox、限流/幂等、SEO 与运维文档）
+
+修改的部分:
+  - docs/adr/0008-m6-release-readiness.md、docs/m6-implementation-plan.md: 新建 M6 裁决 ADR（已接受）与实施计划，冻结范围 A/B、outbox 表与事件清单、重试策略、worker 触发方式、8 条限流策略、幂等范围、SEO/noindex/可访问性口径与非目标（C-14、真实投递、容器运行时）
+  - prisma/migrations/20270101000000_m6_outbox_rate_limit/migration.sql: 新建第 8 条迁移（email_outbox 含 7 条 CHECK、dedupe_key 唯一、2 索引与 FK；rate_limit_counters 含 2 条 CHECK）；prisma/schema.prisma 与 db/schema.sql 同步
+  - modules/notification/constants.ts、email-template.ts、outbox-service.ts、service.ts: 新增 outbox 常量、固定邮件模板（主题 [Wish to Ship] + 站内文案 + APP_URL 链接）、入队（同业务事务、跳过无邮箱/已删用户、dedupe notification:<id>）与 processEmailOutbox（FOR UPDATE SKIP LOCKED、退避 1/2/4/8/16 分钟封顶 1 小时、5 次后 failed、last_error 脱敏、清理 1 天前限流计数）
+  - app/api/internal/email-outbox/process/route.ts、scripts/process-email-outbox.mjs: 新增内部 worker 路由（EMAIL_WORKER_TOKEN 未配置 404、x-worker-token 常量时间比较失败 401、成功 200 计数、异常 503）与 pnpm email:outbox 触发脚本；package.json 增加 email:outbox
+  - lib/http/rate-limit.ts: 新增 rate_limit_counters 固定窗口计数与 8 条策略（application.create 10/h、delivery.create 10/h、feedback.create 20/h、build_update.create 120/h、tester.authorize 60/h、delivery.review 120/h、wish.transition 120/h、workspace.invite 30/h），超限 429 RATE_LIMITED + details.retryAfterSeconds + Retry-After
+  - modules/build/application/application-service.ts、delivery-service.ts、modules/feedback/application/feedback-service.ts: 申请/交付/反馈创建支持可选 Idempotency-Key（锁 actor 行、规范化请求哈希、重放返回原资源当前状态且零额外副作用、同键不同体 409 IDEMPOTENCY_CONFLICT、非法 key 400 VALIDATION_ERROR）；交付审核、进度更新、测试者授权、测试者撤回、Wish 流转、工作区邀请接入限流
+  - modules/feedback/application/tester-service.ts、modules/wish/application/wish-transition-service.ts、modules/workspace/application/invitation-service.ts: 事务内写入前接入对应限流策略
+  - app/api/v1/briefs/[briefId]/applications/route.ts、build-projects/[projectId]/deliveries/route.ts、deliveries/[deliveryId]/feedback/route.ts: POST 透传 Idempotency-Key 请求头
+  - app/robots.ts、app/sitemap.ts、lib/config/site.ts: 新增动态 robots.txt（禁止私有路径并声明 sitemap）、sitemap.xml（5 个静态公开页 + 公开 Wish/机会/已采用案例，每类上限 5000，DB 异常回退静态项）与 getAppUrl/absoluteUrl（非法值回退默认地址）
+  - app/layout.tsx、app/page.tsx、app/discover/page.tsx、app/validated/page.tsx、app/build-opportunities/page.tsx、app/shipped/page.tsx: 增加 metadataBase/OpenGraph/Twitter 与 5 个公开列表页 canonical
+  - components/layout/nav-link.tsx、site-header.tsx、public-placeholder.tsx: 导航改用 usePathname 设置 aria-current="page"，徽标更新为 M6 · 发布准备
+  - docs/OPERATIONS.md: 新建运维手册（环境变量、pg_dump/pg_restore 备份恢复、迁移与回滚、outbox 三种触发方式、失败重查与重排 SQL、保留清理、健康判断、邮件隐私、Compose 与原生自部署、反向代理与安全头、/health 观测、升级步骤、限流与幂等运维、§7 C-14 上线阻断项、§8 已知限制）
+  - .env.example、ops/.env.example、compose.yaml、lib/config/env.ts、lib/providers/email/types.ts: 增加可选 EMAIL_WORKER_TOKEN（≥16 字符）与 notification 邮件类型
+  - api/openapi.yaml: 版本升至 1.5.0，info 说明更新为 M6 checkpoint 与加固口径，8 个写端点补 429 响应（共 10 处），三个创建端点补 Idempotency-Key 参数与说明
+  - tests/unit/m6-release-readiness.test.ts、tests/integration/m6-release-readiness.test.ts、tests/e2e/m6-release-readiness.spec.ts: 新增 M6 单元（12）、集成（6）、E2E（4）测试
+  - tests/support/integration-fixtures.ts、tests/e2e/m1/m2/m3/m4/m5 spec、vitest.config.ts、playwright.config.ts: 测试清理补齐 email_outbox 与 rate_limit_counters（m4/m5 另按 entityId 清理系统 actor 的 wish.transitioned 审计）；集成测试 fileParallelism=false；E2E 服务设置测试用 EMAIL_WORKER_TOKEN；public-shell 徽标断言改为 M6
+  - AGENTS.md、HANDOFF.md、README.md、docs/IMPLEMENTATION_STATUS.md、docs/IMPLEMENTATION_PLAN.md: 同步 M6 检查点、M6 不变量、代码地图、运维入口、未完成项（C-14、真实投递、容器运行时、远端 CI）与验证记录
+
+完成的内容:
+  - 邮件 outbox：6 类业务通知（delivery_submitted、delivery_accepted、delivery_changes_requested、feedback_submitted、wish_adopted、tester_authorized）同事务入队；魔法链接与邀请保持同步发送
+  - 限流：rate_limit_counters 按 actor 固定窗口计数，8 条新策略，拒绝时业务行/审计/通知/outbox 零增量
+  - 幂等：申请/交付/反馈三端点 Idempotency-Key 重放、冲突与非法 key 校验
+  - SEO/noindex/可访问性：robots.txt、sitemap.xml、metadataBase/OpenGraph/Twitter、canonical、aria-current 导航
+  - 运维文档与 OpenAPI 1.5.0；未做 C-14 合规（隐私政策、条款、数据导出/删除与保留期限）、真实 Resend 投递验证、容器运行时验证、支付与 AI；未改 LICENSE
+
+验证方式:
+  - 格式化/静态检查：prettier --check . 通过；eslint . --max-warnings=0（0 warning）；tsc --noEmit（0 错误）
+  - 单元：vitest run tests/unit 通过，17 个文件 123 个测试（新增 m6-release-readiness 12）
+  - 真实 PostgreSQL 17.12 集成：vitest run tests/integration 通过，14 个文件 64 个测试（新增 m6-release-readiness 6；fileParallelism=false）
+  - 生产构建：next build exit 0；路由含 /api/internal/email-outbox/process、/robots.txt、/sitemap.xml
+  - E2E：E2E_PORT=3100 pnpm test:e2e --trace=off --workers=4，19 个 Chromium 用例全部通过（20.5s，最终回归）；含新增 m6-release-readiness 4 用例
+  - Fresh 库：临时库 wishship_m6_fresh_9849ip23 应用 M0→M6 共 8 条迁移，seed 连续两次幂等；验证 M6 列、9 条 CHECK、email_outbox 4 个索引、dedupe 唯一性拒绝、sent 无 sent_at 被 CHECK 拒绝、rate_limit_counters upsert 到 2；临时库已 DROP
+  - 主库残留：业务表与 notifications/email_outbox/idempotency_keys 均为 0 行；app_users=1 为真实账户 tyjsnz@gmail.com；清理 3 行孤儿 rate_limit_counters（actor 已删除的测试桶），并为 m1/m2/m3 E2E 补充限流计数清理、为 m4/m5 E2E 补充系统 actor 审计清理，最终回归后 rate_limit_counters=0 且无新增孤儿审计；audit_logs=12 为既有只追加历史行，未删
+  - OpenAPI：PyYAML 解析成功，version 1.5.0，44 个路径、74 个 schema、56 个唯一 operationId，全部 $ref 可解析，'429' 10 处，三个创建端点含 IdempotencyKey 参数
+  - 未验证：C-14 合规、Docker 容器运行时（daemon 不可用，仅 docker compose config --quiet 通过）、真实 Resend 投递、GitHub Actions（M2–M6 均只本地提交未 push）
+  - 仅本地 Conventional Commit，未执行 git push

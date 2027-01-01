@@ -1,6 +1,7 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { hasPrismaErrorCode } from "@/lib/db/errors";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import { parseInput } from "@/lib/http/validation";
 import { writeAudit } from "@/modules/audit/audit";
 import type { Actor } from "@/modules/auth/types";
@@ -17,7 +18,16 @@ import {
   canManageWish,
   canViewPrivateWish,
 } from "@/modules/wish/application/policy";
-import { wishActionForbidden } from "@/modules/wish/errors";
+import {
+  idempotencyConflict,
+  wishActionForbidden,
+} from "@/modules/wish/errors";
+import {
+  canonicalizeJson,
+  lockActorRowForCreate,
+  parseIdempotencyKeyHeader,
+  sha256Hex,
+} from "@/modules/wish/application/wish-service";
 import {
   briefNotFound,
   briefStateConflict,
@@ -42,6 +52,8 @@ import {
   applicationDecisionSchema,
   buildApplicationCreateSchema,
 } from "../validation";
+
+const APPLICATION_IDEMPOTENCY_SCOPE = "application.create";
 
 // 2026-12-31 M4 (ADR-0006 §4): applications never claim a Brief by themselves.
 // Only the Wish manager's accept decision creates a BuildProject and (when build_ready) moves the Wish to building.
@@ -157,14 +169,58 @@ export async function applyToBrief(
   actor: Actor,
   briefId: string,
   input: unknown,
-  meta: { requestId?: string } = {},
+  meta: { requestId?: string; idempotencyKeyHeader?: string | null } = {},
 ): Promise<{ application: BuildApplicationDto }> {
   const parsed = parseInput(buildApplicationCreateSchema, input);
   if (!isUuid(briefId)) {
     throw opportunityNotFound();
   }
+  const idempotencyKey = parseIdempotencyKeyHeader(meta.idempotencyKeyHeader);
+  const keyHash = idempotencyKey ? sha256Hex(idempotencyKey) : null;
+  const requestHash = keyHash
+    ? sha256Hex(
+        canonicalizeJson({
+          briefId: briefId.toLowerCase(),
+          proposal: parsed.proposal,
+          estimatedDuration: parsed.estimatedDuration ?? null,
+          portfolioUrls: parsed.portfolioUrls,
+        }),
+      )
+    : null;
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await lockActorRowForCreate(tx, actor.id);
+    if (keyHash && requestHash) {
+      const existing = await tx.idempotencyKey.findUnique({
+        where: {
+          actorUserId_scope_keyHash: {
+            actorUserId: actor.id,
+            scope: APPLICATION_IDEMPOTENCY_SCOPE,
+            keyHash,
+          },
+        },
+      });
+      if (existing) {
+        if (existing.requestHash !== requestHash) {
+          throw idempotencyConflict();
+        }
+        const original = existing.resourceId
+          ? await tx.buildApplication.findUnique({
+              where: { id: existing.resourceId },
+              include: applicationInclude,
+            })
+          : null;
+        if (
+          !original ||
+          original.briefId !== briefId ||
+          original.applicantUserId !== actor.id
+        ) {
+          throw applicationNotFound();
+        }
+        return { application: toApplicationDto(original) };
+      }
+    }
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.applicationCreate);
     await lockBriefRow(tx, briefId);
     const brief = await tx.brief.findUnique({
       where: { id: briefId },
@@ -250,6 +306,19 @@ export async function applyToBrief(
       },
       requestId: meta.requestId,
     });
+
+    if (keyHash && requestHash) {
+      await tx.idempotencyKey.create({
+        data: {
+          actorUserId: actor.id,
+          scope: APPLICATION_IDEMPOTENCY_SCOPE,
+          keyHash,
+          requestHash,
+          wishId: brief.wish.id,
+          resourceId: created.id,
+        },
+      });
+    }
 
     return { application: toApplicationDto(created) };
   });

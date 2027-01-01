@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { NavLink } from "@/components/layout/nav-link";
 import { countUnreadNotifications } from "@/modules/notification/service";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -67,43 +68,43 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
           className="hidden items-center gap-0.5 lg:flex"
         >
           {publicLinks.map((link) => (
-            <Link
+            <NavLink
               key={link.href}
               href={link.href}
-              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-muted transition-colors hover:bg-green-soft hover:text-green"
+              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-muted transition-colors hover:bg-green-soft hover:text-green aria-[current=page]:bg-green-soft aria-[current=page]:text-green"
             >
               {link.label}
-            </Link>
+            </NavLink>
           ))}
           {actor ? (
             <>
-              <Link
+              <NavLink
                 href="/wishes"
-                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft aria-[current=page]:bg-green-soft"
               >
                 我的需求
-              </Link>
-              <Link
+              </NavLink>
+              <NavLink
                 href="/builds"
-                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft aria-[current=page]:bg-green-soft"
               >
                 我的承接
-              </Link>
-              <Link
+              </NavLink>
+              <NavLink
                 href="/notifications"
-                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft aria-[current=page]:bg-green-soft"
               >
                 {notificationLabel}
-              </Link>
+              </NavLink>
             </>
           ) : null}
           {actor?.isPlatformModerator ? (
-            <Link
+            <NavLink
               href="/moderation"
-              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft"
+              className="rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-green transition-colors hover:bg-green-soft aria-[current=page]:bg-green-soft"
             >
               审核队列
-            </Link>
+            </NavLink>
           ) : null}
         </nav>
 
@@ -133,7 +134,7 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
             variant="green"
             className="ml-1 hidden whitespace-nowrap xl:inline-flex"
           >
-            M5 · 交付与采用
+            M6 · 发布准备
           </Badge>
         </div>
       </div>
@@ -144,13 +145,13 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
       >
         <div className="flex min-w-max items-center gap-1 px-3 sm:px-5">
           {mobileLinks.map((link) => (
-            <Link
+            <NavLink
               key={link.href}
               href={link.href}
-              className="flex min-h-11 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold whitespace-nowrap text-muted hover:bg-green-soft hover:text-green"
+              className="flex min-h-11 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold whitespace-nowrap text-muted hover:bg-green-soft hover:text-green aria-[current=page]:bg-green-soft aria-[current=page]:text-green"
             >
               {link.label}
-            </Link>
+            </NavLink>
           ))}
         </div>
       </nav>

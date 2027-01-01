@@ -1,5 +1,6 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import { parseInput, validationError } from "@/lib/http/validation";
 import { writeAudit } from "@/modules/audit/audit";
 import type { Actor } from "@/modules/auth/types";
@@ -22,6 +23,13 @@ import {
   canViewPrivateWish,
 } from "@/modules/wish/application/policy";
 import { syncWishStatusAfterProjectChange } from "@/modules/wish/application/state-mapping";
+import {
+  canonicalizeJson,
+  lockActorRowForCreate,
+  parseIdempotencyKeyHeader,
+  sha256Hex,
+} from "@/modules/wish/application/wish-service";
+import { idempotencyConflict } from "@/modules/wish/errors";
 import {
   BUILD_UPDATE_ALLOWED_PROJECT_STATUSES,
   CURRENT_DELIVERY_STATUSES,
@@ -46,6 +54,8 @@ import {
   type BuildUpdateCreateInput,
 } from "../validation";
 import { toProjectDto } from "./application-service";
+
+const DELIVERY_IDEMPOTENCY_SCOPE = "delivery.create";
 
 // 2026-12-31 M5 (ADR-0007 §3): delivery submission, manager review, workbench reads and
 // progress updates. All state changes write project history + Wish aggregate history/audit.
@@ -171,14 +181,75 @@ export async function submitDelivery(
   actor: Actor,
   projectId: string,
   input: unknown,
-  meta: { requestId?: string } = {},
+  meta: { requestId?: string; idempotencyKeyHeader?: string | null } = {},
 ): Promise<{ delivery: DeliveryDto; project: BuildProjectDto }> {
   const parsed = parseInput(deliveryInputSchema, input);
   if (!isUuid(projectId)) {
     throw projectNotFound();
   }
+  const idempotencyKey = parseIdempotencyKeyHeader(meta.idempotencyKeyHeader);
+  const keyHash = idempotencyKey ? sha256Hex(idempotencyKey) : null;
+  const normalizedAcceptance = [...parsed.acceptanceResults]
+    .sort((a, b) => a.criterionIndex - b.criterionIndex)
+    .map((item) => ({
+      criterionIndex: item.criterionIndex,
+      passed: item.passed,
+      note: item.note ?? null,
+    }));
+  const requestHash = keyHash
+    ? sha256Hex(
+        canonicalizeJson({
+          projectId: projectId.toLowerCase(),
+          demoUrl: parsed.demoUrl ?? null,
+          releaseUrl: parsed.releaseUrl ?? null,
+          sourceUrl: parsed.sourceUrl ?? null,
+          documentationUrl: parsed.documentationUrl ?? null,
+          summary: parsed.summary,
+          knownLimitations: parsed.knownLimitations,
+          runInstructions: parsed.runInstructions,
+          acceptanceResults: normalizedAcceptance,
+        }),
+      )
+    : null;
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await lockActorRowForCreate(tx, actor.id);
+    if (keyHash && requestHash) {
+      const existing = await tx.idempotencyKey.findUnique({
+        where: {
+          actorUserId_scope_keyHash: {
+            actorUserId: actor.id,
+            scope: DELIVERY_IDEMPOTENCY_SCOPE,
+            keyHash,
+          },
+        },
+      });
+      if (existing) {
+        if (existing.requestHash !== requestHash) {
+          throw idempotencyConflict();
+        }
+        const original = existing.resourceId
+          ? await tx.delivery.findUnique({
+              where: { id: existing.resourceId },
+            })
+          : null;
+        if (!original) {
+          throw deliveryNotFound();
+        }
+        const originalProject = await tx.buildProject.findUnique({
+          where: { id: original.buildProjectId },
+          include: projectWorkbenchInclude,
+        });
+        if (!originalProject || originalProject.builderUserId !== actor.id) {
+          throw deliveryNotFound();
+        }
+        return {
+          delivery: toDeliveryDto(original),
+          project: toProjectDto(originalProject),
+        };
+      }
+    }
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.deliveryCreate);
     await lockProjectRow(tx, projectId);
     const project = await tx.buildProject.findUnique({
       where: { id: projectId },
@@ -347,6 +418,18 @@ export async function submitDelivery(
       where: { id: project.id },
       include: projectWorkbenchInclude,
     });
+    if (keyHash && requestHash) {
+      await tx.idempotencyKey.create({
+        data: {
+          actorUserId: actor.id,
+          scope: DELIVERY_IDEMPOTENCY_SCOPE,
+          keyHash,
+          requestHash,
+          wishId: wish.id,
+          resourceId: created.id,
+        },
+      });
+    }
     return {
       delivery: toDeliveryDto(created),
       project: toProjectDto(updatedProject),
@@ -366,6 +449,7 @@ export async function reviewDelivery(
   }
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.deliveryReview);
     const ref = await tx.delivery.findUnique({
       where: { id: deliveryId },
       select: { buildProjectId: true },
@@ -725,6 +809,7 @@ export async function addBuildUpdate(
   }
   const db = getPrismaClient();
   return db.$transaction(async (tx) => {
+    await enforceRateLimit(tx, actor.id, RATE_LIMITS.buildUpdateCreate);
     await lockProjectRow(tx, projectId);
     const project = await tx.buildProject.findUnique({
       where: { id: projectId },

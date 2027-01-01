@@ -33,6 +33,7 @@ import {
 export const metadata: Metadata = {
   title: "发现需求",
   description: "浏览真实公开且未归档的问题，按关键词、类别、标签与状态筛选。",
+  alternates: { canonical: "/discover" },
 };
 
 export const dynamic = "force-dynamic";

@@ -21,6 +21,7 @@ import { listPublicWishes } from "@/modules/wish/application/wish-queries";
 
 export const metadata: Metadata = {
   title: "Wish to Ship — 从真实问题开始建造",
+  alternates: { canonical: "/" },
 };
 
 // 2026-12-30 M2: never serve stale wish counts/list from full route cache.

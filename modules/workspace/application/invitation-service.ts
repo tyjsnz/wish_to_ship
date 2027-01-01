@@ -1,5 +1,6 @@
 import { hasPrismaErrorCode } from "@/lib/db/errors";
 import { getPrismaClient } from "@/lib/db/prisma";
+import { enforceRateLimit, RATE_LIMITS } from "@/lib/http/rate-limit";
 import { getServerEnv } from "@/lib/config/env";
 import { logger } from "@/lib/observability/logger";
 import { createEmailProvider, type EmailProvider } from "@/lib/providers/email";
@@ -76,6 +77,7 @@ export async function createWorkspaceInvitation(
       if (!canInvite(access.actorRole, input.role)) {
         throw workspaceActionForbidden();
       }
+      await enforceRateLimit(tx, actor.id, RATE_LIMITS.workspaceInvite);
 
       const existingUser = await tx.appUser.findFirst({
         where: { email: input.email, deletedAt: null },
