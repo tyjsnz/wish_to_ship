@@ -268,3 +268,11 @@
   - 本地验证：prettier --check . 通过；eslint . --max-warnings=0 0 warning；tsc --noEmit 0 错误；unit 18 文件 130 测试通过；真实 PG integration 15 文件 72 测试通过；next build exit 0（含 /privacy /terms /guidelines /account /api/v1/account/* /api/internal/retention/cleanup）；Chromium E2E 24 测试全部通过（E2E_PORT=3100 --trace=off --workers=4，26.6s）；OpenAPI 1.6.0 PyYAML 校验通过；docker compose config --quiet 通过
   - 主库残留：app_users=1（真实账户）、wishes=1（真实需求）、rate_limit_counters/notifications/email_outbox/idempotency_keys=0、deleted_at 非空 0；audit_logs=14（1 条真实 wish.created + 13 条历史遗留孤儿，未删）；删除本轮测试产生的 1 条孤儿系统审计并修复夹具防止再发生
   - 未验证/待部署方：法律文本法务复核；真实 Resend 投递；Docker 容器运行时；outbox 与 retention 外部定时调度；C-14 提交仅本地未 git push
+
+[2027-01-02] 修复 GitHub Actions Node.js 20 弃用警告并推送 C-14
+
+  - 触发：用户截图显示 run #9（5e3c535）成功但 Annotations 有 1 warning：Node.js 20 is deprecated（旧 v4 actions 目标 node20 被强制跑在 node24）；C-14 db4e9c4 仍仅在本地
+  - .github/workflows/ci.yml：actions/checkout v4→v7（v7.0.1）、pnpm/action-setup v4→v6（v6.1.1，v6.1+ 才支持 pnpm 12，仓库 packageManager=pnpm@12.4.1）、actions/setup-node v4→v7（v7.2.0）、actions/upload-artifact v4→v7（v7.0.2）；均核对 action.yml runs.using=node24；步骤与输入不变
+  - 提交 7b59e7e（ci: upgrade GitHub Actions to Node 24 runtimes）；经用户授权推送 origin/main：5e3c535..7b59e7e（含 db4e9c4 C-14）
+  - GitHub Actions run #10（7b59e7e）success（quality job 全部步骤通过），check-run annotations_count=0，弃用警告消除；https://github.com/tyjsnz/wish_to_ship/actions/runs/53171142114
+  - 文档同步：AGENTS.md / HANDOFF.md / README.md / docs/IMPLEMENTATION_STATUS.md / docs/IMPLEMENTATION_PLAN.md 更新推送状态、CI run #10 与 action 版本；未改任何业务代码或迁移

@@ -5,7 +5,7 @@
 - Date: 2027-01-01
 - Agent / Owner: WorkBuddy 本地会话
 - Next milestone: **无（M0–M6 与 C-14 已按已接受 ADR 实现）；上线前需法务复核、部署配置与真实投递/容器验证**
-- Git 状态：M0/M1 已在 `origin/main`；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；GitHub Actions run #8（`c3b3a47`）**全部步骤 success**。C-14 提交仅在本地（未获推送授权）。
+- Git 状态：M0/M1 已在 `origin/main`；M2 `b9347c6`、M3 `e61f886`、M4 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47`、M6 文档 `5e3c535`、C-14 `db4e9c4` 与 CI action 升级 `7b59e7e` 均已推送到 `origin/main`；GitHub Actions run #10（`7b59e7e`）**success 且 0 annotation**（run #9 `5e3c535` 的 Node.js 20 弃用警告已随 `.github/workflows/ci.yml` 升级到 `actions/checkout@v7`、`pnpm/action-setup@v6`、`actions/setup-node@v7`、`actions/upload-artifact@v7` 消除）。
 
 ## Completed
 
@@ -87,7 +87,7 @@
 - [ ] **真实邮件投递未验证**：无生产 Resend Key；本地用 `EMAIL_PROVIDER=file` 捕获与集成测试内存 provider 验证 outbox 成功/失败/重试/跳过锁定；真实投递与退信处理由部署方在非生产环境验证。
 - [ ] **容器运行时仍未验证**：本机 Docker daemon/引擎不可用；仅 `docker compose config --quiet` 通过。
 - [ ] **outbox 与 retention 处理需要外部触发**：未内置常驻 worker/进程内定时器；需部署方配置 cron、Windows 任务计划或宿主 curl 调用 `POST /api/internal/email-outbox/process`（建议每分钟）与 `POST /api/internal/retention/cleanup` 或 `pnpm retention:cleanup`（建议每日）（见 `docs/OPERATIONS.md` §3、§4）。未配置 `EMAIL_WORKER_TOKEN` 时两个路由均 404，通知邮件只会留在 `pending`、过期数据不会自动清理（不会丢失/误删）。
-- [x] **GitHub Actions 已验证 M2–M6**：M2–M6 已推送 `origin/main`；run #7（`148c446`）因集成测试把通知邮件链接硬编码为 `http://localhost:3000`、与 CI `APP_URL=http://127.0.0.1:3000` 不一致而失败，`c3b3a47` 改为用 `getAppUrl()` 推导，run #8（`c3b3a47`）全部通过。C-14 提交仅在本地，尚未推送。
+- [x] **GitHub Actions 已验证 M2–M6 与 C-14**：M2–M6 已推送 `origin/main`；run #7（`148c446`）因集成测试把通知邮件链接硬编码为 `http://localhost:3000`、与 CI `APP_URL=http://127.0.0.1:3000` 不一致而失败，`c3b3a47` 改为用 `getAppUrl()` 推导，run #8（`c3b3a47`）全部通过；2027-01-02 经用户授权推送 C-14 `db4e9c4` 与 CI action 升级 `7b59e7e`（`actions/checkout@v7`、`pnpm/action-setup@v6`、`actions/setup-node@v7`、`actions/upload-artifact@v7`，均 node24），run #10（`7b59e7e`）全部步骤 success 且 check-run annotation 数为 0（run #9 的 Node.js 20 弃用警告消除）。
 - [x] **冲突关闭**：C-14 已由 ADR-0009 关闭（上线前法律文本仍建议法务复核）；已在 M6 关闭：C-12 的 M6 部分（邮件 outbox、全路径限流与幂等加固、SEO/noindex 与可访问性收尾，按 ADR-0008）。更早已关闭：C-09、C-10（M5）、C-12 的 M5 部分（OpenAPI 1.4.0 冻结 M5 契约）、C-06、C-08、C-03/C-04 的 M4 部分、C-01、C-02、C-05、C-07、C-13 等（详见 `docs/IMPLEMENTATION_PLAN.md` §5）。
 - [ ] **验收测试边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖，C-14 未改动其业务口径）。
 - [ ] **C-14 已知边界**：注销保留 authored 内容并归属匿名化的“已注销用户”，不提供逐条内容删除；原邮箱重新注册为新账号；导出/注销仅本人自助（无管理员代操作）；法律文本为中文单语；保留期限为代码常量（变更需改 `RETENTION_DAYS` 并重新部署）；内部 retention 路由与 outbox 路由共用同一 token。
@@ -158,10 +158,10 @@
 - **Resend 与 file 捕获差异**：`kind: "notification"` 在 `file` 捕获器中只写 JSON 文件；真实 Resend 的退信/速率限制仅能通过 `last_error` 与日志观测，未做退信回调。
 - **SEO 动态生成**：`/sitemap.xml` 每次请求查询数据库，大表规模下需加缓存或预生成；`robots.txt`、canonical 与法律页链接依赖 `APP_URL`，部署时务必配置为真实 https 域名。
 - **聚合映射、并发锁序与中文检索等 M5/M3 风险仍适用**（见上轮记录与 ADR-0005～0007）。
-- **Docker / Resend**：仍未验证（远端 CI 已在 run #8 通过）；`compose.yaml` 本地默认 `EMAIL_PROVIDER=file` 仅限本地。
+- **Docker / Resend**：仍未验证（远端 CI 已在 run #10 通过）；`compose.yaml` 本地默认 `EMAIL_PROVIDER=file` 仅限本地。
 
 ## Next actions
 
 1. **上线前人工与部署事项**：法务复核三份法律文本；非生产环境用真实 Resend（或后续 SMTP）验证 outbox 送达与失败重试并配置 SPF/DKIM/DMARC；设置高熵 `EMAIL_WORKER_TOKEN` 与调度（outbox 每分钟；retention 每日 `pnpm retention:cleanup` 或 `POST /api/internal/retention/cleanup`）；在存在 Docker 的环境补验 `docker compose up --build`、容器迁移、`/health`；生产 https `APP_URL`/`AUTH_URL` 核对 `/robots.txt`、`/sitemap.xml`、canonical 与邮件链接；备份还原演练；评估 ICP/公安备案与邮件实名/模板审核。
-2. **推送与 CI（待授权）**：C-14 提交在本地 `main`；经用户明确授权后推送并记录 Actions 结果，不要移动既有标签。
+2. **推送与 CI（已完成）**：2027-01-02 经用户授权推送 C-14 `db4e9c4` 与 CI action 升级 `7b59e7e`；Actions run #10（`7b59e7e`）success 且 0 annotation（Node.js 20 弃用警告已消除）。后续推送仍需用户明确授权，不要移动既有标签。
 3. **后续可选改进（未授权不做）**：通知列表分页、outbox 调度内置化（独立 worker 进程或平台定时任务）、邀请/魔法链接走 outbox、限流滑动窗口、法律文本多语言、注销时逐条内容删除入口、管理员代导出/代注销。

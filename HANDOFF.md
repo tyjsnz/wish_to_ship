@@ -6,7 +6,7 @@
 - 分支：`main`
 - 最近交接日期：2027-01-01（C-14 上线合规交接；M6 交接：2027-01-01；M5 交接：2026-12-31；M4、M3、M2 交接：2026-12-31；M1 交接：2026-12-21）
 - 当前检查点：**C-14 上线合规（隐私政策/服务条款/内容与社区规范三页、全站入口与 SEO、账号数据导出与注销/匿名化、保留期限清理）已实现且本地关口全部通过**
-- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；C-14 提交仅本地（未获推送授权，待用户确认后推送并记录 Actions 结果）；GitHub Actions run #8（`c3b3a47`）通过。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
+- Git 与远端状态：M0/M1 已在 `origin/main`（`dc086ed`、`f2eac9b`）；M2 本地提交 `b9347c6`、M3 本地提交 `e61f886`、M4 本地提交 `e22ed59`、M5 `97d4fb4`、M6 `148c446`、M6 测试修复 `c3b3a47` 均已推送到 `origin/main`；M6 文档 `5e3c535`、C-14 `db4e9c4` 与 CI action 升级 `7b59e7e` 也已推送到 `origin/main`；GitHub Actions run #10（`7b59e7e`）**success 且 0 annotation**（`.github/workflows/ci.yml` 已升级为 `actions/checkout@v7`、`pnpm/action-setup@v6`、`actions/setup-node@v7`、`actions/upload-artifact@v7`，均 node24；run #9 `5e3c535` 的 Node.js 20 弃用警告已消除）。既有标签 `m0-foundation`（`8515e17`）不要移动/重打。
 - 最新测试/风险明细：`docs/IMPLEMENTATION_STATUS.md`
 
 > 不要假定上一台机器的会话、终端、数据库或未提交文件仍然存在。本仓库、本文、ADR 与实施状态是跨机器事实来源。业务规则以 `docs/PRD.md` 与 `docs/adr/0001-accepted-plan-decisions.md` 为准；C-14 实现裁决见 `docs/adr/0009-c14-launch-compliance.md`（M6 见 `0008`，M5 见 `0007`，M4 见 `0006`，M3 见 `0005`，M2 见 `0004`，M1 见 `0003`）。
@@ -137,7 +137,7 @@ Auth.js v5 beta 数据库会话 + 邮箱魔法链接；`auth_*` 四表 + `app_us
 - **M5 已知边界**：`adopted` 只能由经理手动转换，接受交付永不自动采用；仅最新交付可审核/可提交反馈；同一交付同一提交者仅一条有效反馈；测试者授权仅限 `build_ready|building|shipped|adopted` 且未归档的需求；撤回授权不追溯反馈；`adopted` 后不因新交付自动变化（仅反馈撤回回退或手动归档）；承接申请 `withdrawn` 无接口；Brief 50 版本上限无压缩接口。
 - **Docker/Compose 运行时未验证**（daemon 不可用，仅 config 校验）。
 - **Resend 真实投递未验证**；无生产 Key；本地使用 `EMAIL_PROVIDER=file` 捕获与内存 provider 集成测试。
-- **远端 CI**：M2–M6 已推送，GitHub Actions run #8（`c3b3a47`）success；C-14 提交仅本地，推送需用户明确授权。
+- **远端 CI**：M2–M6、文档、C-14 与 CI action 升级均已推送；GitHub Actions run #10（`7b59e7e`）success 且 0 annotation。run #9（`5e3c535`）曾出现 Node.js 20 弃用警告（旧 v4 actions），现已随 action 升至 node24 版本消除。后续推送仍需用户明确授权。
 - **验收边界**：AT-001–AT-025 已在本地实测通过（AT-016–AT-020 由 M5 覆盖；C-14 未改业务口径）。
 - `.env`、`.tmp`、数据库数据、`node_modules`、`.next`、生成的 Prisma Client、Playwright 浏览器/报告不进 Git。
 
@@ -314,7 +314,7 @@ M0–M6 与 C-14 已按已接受 ADR 全部实现并通过本地关口。后续�
 
 - 只推 `main` 的正常快进历史，不 force push；未经用户确认不 `git push`、不重启无关服务。保留 Apache-2.0 LICENSE。
 - 每个里程碑只提交相关内容；提交前用 `git status --short`、`git diff --cached --name-only` 与 `git check-ignore` 确认 `.env`/`.tmp`/`.next`/`lib/generated`/数据库数据/Playwright 报告未加入。`CHANGES.log` 是本地开发日志，按格式追加。
-- 远端历史：M1 `f2eac9b` 推送且 Actions run 50689927195 成功；M2 (`b9347c6`)、M3 (`e61f886`)、M4 (`e22ed59`)、M5 (`97d4fb4`)、M6 (`148c446`) 与 M6 测试修复 (`c3b3a47`) 已于 2027-01-01 推送到 `origin/main`；GitHub Actions run #7（`148c446`）在 integration 失败（测试硬编码链接），run #8（`c3b3a47`）**success**（https://github.com/tyjsnz/wish_to_ship/actions/runs/53119299457）；后续推送仍须用户明确授权。
+- 远端历史：M1 `f2eac9b` 推送且 Actions run 50689927195 成功；M2 (`b9347c6`)、M3 (`e61f886`)、M4 (`e22ed59`)、M5 (`97d4fb4`)、M6 (`148c446`) 与 M6 测试修复 (`c3b3a47`) 已于 2027-01-01 推送到 `origin/main`；GitHub Actions run #7（`148c446`）在 integration 失败（测试硬编码链接），run #8（`c3b3a47`）**success**（https://github.com/tyjsnz/wish_to_ship/actions/runs/53119299457）；2027-01-02 推送文档 `5e3c535`、C-14 `db4e9c4` 与 CI action 升级 `7b59e7e`（checkout v7 / pnpm action-setup v6 / setup-node v7 / upload-artifact v7，均 node24），run #10（`7b59e7e`）**success 且 0 annotation**（https://github.com/tyjsnz/wish_to_ship/actions/runs/53171142114）；后续推送仍须用户明确授权。
 - `AGENTS.md` 末尾 Next.js 自动块由 Next 维护，不要无故删。
 
 ## 8. 快速排障
@@ -356,4 +356,4 @@ M0–M6 与 C-14 已按已接受 ADR 全部实现并通过本地关口。后续�
 - [x] C-14 实际通过 `prettier --check .`、`eslint . --max-warnings=0`（0 warning）、`tsc --noEmit`（0 错误）、unit 18/130、integration 15/72、`next build` exit 0、Chromium E2E 24 全过（`E2E_PORT=3100 --trace=off --workers=4`，26.6s）、OpenAPI 1.6.0 PyYAML/`$ref` 校验、`docker compose config --quiet`；未验证项（真实 Resend 投递、Docker 运行时、法务复核）均如实标注。
 - [x] C-14 服务端授权与隐私边界：导出仅本人数据、加 `no-store` 与附件头并审计；注销严格校验邮箱、共享工作区 owner 409、匿名化不存原邮箱于审计、删除凭据/会话/通知/私有 outbox/幂等键并撤销 pending 邀请、原邮箱可重新注册；retention 路由无 token 404 / 错 token 401；清理保留 pending outbox 与新数据；法律页公开可索引、`/account` noindex 且未登录跳转；未改 M0–M6 业务口径。
 - [x] `docs/IMPLEMENTATION_STATUS.md`、`HANDOFF.md`、`AGENTS.md`、`docs/IMPLEMENTATION_PLAN.md`、`README.md`、`CHANGES.log`、`api/openapi.yaml`、`db/schema.sql`、`docs/OPERATIONS.md`、`docs/adr/0009-c14-launch-compliance.md`、`docs/c14-implementation-plan.md` 已同步到 C-14。
-- [x] C-14 提交在本地 `main`；M2–M6 已推送且 Actions run #8 通过；C-14 推送需用户确认。
+- [x] C-14 `db4e9c4` 与 CI action 升级 `7b59e7e` 已于 2027-01-02 经用户授权推送 `origin/main`；Actions run #10（`7b59e7e`）success 且 0 annotation（Node.js 20 弃用警告已消除）；后续推送仍需用户确认。

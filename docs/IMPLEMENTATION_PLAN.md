@@ -5,7 +5,7 @@
 - 日期：2026-12-21（最近更新 2027-01-01）
 - 范围：需求理解、文档冲突、目标目录、M0/M1 实施计划与依赖关系（M2 见 ADR-0004，M3 见 ADR-0005，M4 见 ADR-0006/M5 见 ADR-0007/M6 见 ADR-0008 与 `docs/IMPLEMENTATION_STATUS.md`）
 
-> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M6 与 C-14 已完成本地验收；下一步是上线前法务复核、部署配置与真实投递/容器验证（见 §7）。M2–M6 已推送 `origin/main`，GitHub Actions CI run #8（`c3b3a47`）通过；C-14 提交仅在本地。
+> 本文是已确认的实施计划；当前实际完成情况、测试结果、未完成项与风险以 `docs/IMPLEMENTATION_STATUS.md` 为准。M0–M6 与 C-14 已完成本地验收；下一步是上线前法务复核、部署配置与真实投递/容器验证（见 §7）。M2–M6 与 C-14 已推送 `origin/main`，GitHub Actions CI run #10（`7b59e7e`）通过且 0 annotation。
 
 ## 1. 需求理解
 
@@ -326,10 +326,10 @@ formatter check → lint → typecheck → unit → integration（真实 Postgre
 
 ## 7. 当前下一步（M0–M6 与 C-14 已完成本地关口；部署与法务复核待做）
 
-M0–M6 与 C-14 已按已接受 ADR 全部实现并通过本地关口验收（M2–M6 已推送远端且 GitHub Actions CI run #8 通过；C-14 提交仅在本地；容器运行时、真实 Resend 投递与上线前人工复核/部署配置未完成）：
+M0–M6 与 C-14 已按已接受 ADR 全部实现并通过本地关口验收（M2–M6 与 C-14 已推送远端且 GitHub Actions CI run #10 通过；容器运行时、真实 Resend 投递与上线前人工复核/部署配置未完成）：
 
 1. **M6 已完成**：`email_outbox` 与 `rate_limit_counters` 迁移、6 类通知邮件 outbox（重试退避、脱敏、内部 worker 路由、`pnpm email:outbox`）、8 条按 actor 限流、申请/交付/反馈 `Idempotency-Key`、`robots.txt`/`sitemap.xml`/metadata/canonical/`aria-current`、`docs/OPERATIONS.md`、OpenAPI 1.5.0 与 `db/schema.sql`；记录于 `docs/IMPLEMENTATION_STATUS.md` 与 ADR-0008。C-12 的 M6 部分已关闭。
 2. **C-14 已完成（2027-01-01，ADR-0009）**：`/privacy` `/terms` `/guidelines` 三页（`lib/legal/documents.ts` 单一来源）、全站入口与 sitemap/robots、`/account`、`GET /api/v1/account/export`、`POST /api/v1/account/delete`、`lib/legal/retention.ts` + `runRetentionCleanup` + `POST /api/internal/retention/cleanup` + `pnpm retention:cleanup`、`account.export`/`account.delete` 限流、OpenAPI 1.6.0、`docs/OPERATIONS.md` §3.4 与测试；无新迁移。C-14 冲突条目关闭。
 3. **上线前人工与部署事项**：法律文本由运营方/法务复核；真实 Resend/SMTP 投递与退信观测；设置 `EMAIL_WORKER_TOKEN` 并配置 outbox（每分钟）与 retention（每日）调度；在有 Docker 的环境补验 `docker compose up --build`、容器迁移与 `/health`；确认生产 https `APP_URL` 使 `robots.txt`、`sitemap.xml`、canonical 与邮件链接正确；备份还原演练；评估 ICP/公安备案与邮件实名/模板审核。不做未授权的 P1/P2（支付、AI、公开开发者信用分等）。
-4. **推送（M2–M6 已完成；C-14 待授权）**：2027-01-01 经用户授权推送 `origin/main`；run #7（`148c446`）因集成测试硬编码链接在 CI 失败，修复 `c3b3a47` 后 run #8 `success`。C-14 提交需用户明确授权后再推送。
+4. **推送（M2–M6 与 C-14 已完成）**：2027-01-01 经用户授权推送 `origin/main`；run #7（`148c446`）因集成测试硬编码链接在 CI 失败，修复 `c3b3a47` 后 run #8 `success`。2027-01-02 经用户授权推送 C-14 `db4e9c4` 与 CI action 升级 `7b59e7e`（4 个 action 升至 node24 版本，消除 Node.js 20 弃用警告），run #10 `success` 且 0 annotation。后续推送仍需用户明确授权。
 5. 若用户授权新范围或修改法律/保留文本：先冻结范围与契约并列出文件/迁移/测试计划，再按“单段验收 + 更新状态文档 + 本地 Conventional Commit（不 `git push`）”推进。
