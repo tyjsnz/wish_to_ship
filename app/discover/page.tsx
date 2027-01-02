@@ -274,7 +274,7 @@ export default async function DiscoverPage({
               <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
                 {hasActiveFilter
                   ? "可以换个关键词、清空标签或类别后重试；私有和已归档的需求不会出现在公开结果中。"
-                  : "这里只展示数据库中真实公开的需求，不会用原型演示数据填充。欢迎提交第一个公开问题。"}
+                  : "这里只展示已授权公开的需求。欢迎提交第一个公开问题。"}
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 {hasActiveFilter ? (

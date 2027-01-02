@@ -4,7 +4,6 @@ import Link from "next/link";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { NavLink } from "@/components/layout/nav-link";
 import { countUnreadNotifications } from "@/modules/notification/service";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { Actor } from "@/modules/auth/types";
 
@@ -139,12 +138,6 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
               登录
             </Link>
           )}
-          <Badge
-            variant="green"
-            className="ml-1 hidden whitespace-nowrap xl:inline-flex"
-          >
-            C-14 · 上线合规
-          </Badge>
         </div>
       </div>
 

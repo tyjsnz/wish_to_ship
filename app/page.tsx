@@ -57,14 +57,14 @@ const steps = [
 ] as const;
 
 const foundations = [
-  "Auth.js 邮箱魔法链接登录与工作区角色权限",
+  "邮箱魔法链接登录与工作区角色权限",
   "结构化需求录入与显式公开同意（转私有立即下架）",
   "证据类型、授权范围、人工核验与公开去重摘要",
-  "受控状态流转（提交 → 分诊 → 验证 → 已验证 → Brief 起草中 → 待建造）",
+  "受控状态流转：从提交、分诊、验证到交付与采用",
   "Brief 多版本草稿、确认、发布与 Markdown 导出",
   "公开建造机会、承接申请与建造项目（申请不等于认领）",
-  "五维机会评估（评级、理由、证据引用，版本追加）",
-  "搜索、类别/标签筛选、跨工作区隔离与限流幂等",
+  "交付提交与审核、授权测试者试用反馈与「已采用」判定",
+  "五维机会评估、站内与邮件通知、账号数据导出与注销",
 ] as const;
 
 export default async function HomePage() {
@@ -140,7 +140,7 @@ export default async function HomePage() {
                 href="#current-stage"
                 className="inline-flex min-h-10 items-center gap-1.5 hover:text-lime"
               >
-                查看当前进展
+                了解平台能力
                 <ArrowRight aria-hidden="true" size={15} />
               </a>
             </div>
@@ -205,7 +205,7 @@ export default async function HomePage() {
             <div className="mt-8 rounded-card border border-dashed border-line bg-white p-8 text-center sm:p-10">
               <p className="text-lg font-bold">还没有公开需求</p>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted">
-                平台刚开放需求录入，这里不会填充演示假数据。登录后即可提交第一个真实问题（默认私有，确认公开授权后才会出现在这里）。
+                登录后即可提交第一个真实问题（默认私有，确认公开授权后才会出现在这里）。
               </p>
               <Link
                 href="/submit"
@@ -274,20 +274,20 @@ export default async function HomePage() {
         >
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
             <div>
-              <Badge variant="green">M1–M4 已落地 · 从证据到建造机会</Badge>
+              <Badge variant="green">完整闭环 · 从证据到采用</Badge>
               <h2
                 id="current-stage-title"
                 className="mt-5 max-w-[620px] text-3xl leading-tight font-bold tracking-[-0.03em] sm:text-4xl"
               >
-                先把地基做稳，
+                从真实问题，
                 <br />
-                再让真实需求流动起来。
+                到被采用的产品。
               </h2>
               <p className="mt-5 max-w-[610px] text-[15px] leading-7 text-muted">
-                身份、工作区与权限（M1）、公开需求市场与需求录入（M2）、证据收集、人工核验、分诊流转与五维机会评估（M3），以及
-                Brief
-                起草/确认/发布、公开建造机会、承接申请与建造项目（M4）已经接入真实
-                PostgreSQL。交付审核、试用反馈与「已采用」（M5）仍按里程碑边界等待后续实现。
+                从需求录入、证据收集与人工核验，到 Brief
+                编写、公开建造机会与承接申请，再到交付审核、授权试用反馈与「已采用」判定，Wish
+                to Ship
+                把每个环节的依据、边界与状态变化完整记录下来，让值得做的需求能被正确实现并验证。
               </p>
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -310,36 +310,34 @@ export default async function HomePage() {
             <aside className="flex flex-col rounded-[20px] bg-hero p-6 text-white sm:p-7">
               <div className="flex items-center justify-between gap-4">
                 <p className="text-xs font-semibold tracking-[0.15em] text-lime">
-                  当前阶段
+                  闭环规则
                 </p>
-                <span className="font-mono text-sm text-white/60">M4</span>
+                <span className="font-mono text-sm text-white/60">RULES</span>
               </div>
               <h3 className="mt-5 text-2xl leading-9 font-semibold">
-                Brief、公开建造机会与承接申请
+                每一步都有依据，不靠热度拍板
               </h3>
               <ul className="mt-6 space-y-4 border-t border-white/15 pt-6 text-sm leading-6 text-white/78">
-                <li>新提交需求初始状态固定为「已提交」（submitted）</li>
+                <li>新提交需求初始状态固定为「已提交」，按受控路径逐步推进</li>
                 <li>证据按类型与授权范围记录，人工核验后才计入公开摘要</li>
-                <li>
-                  受控流转：提交 → 分诊 → 验证中 → 已验证 → Brief 起草中 →
-                  待建造
-                </li>
                 <li>Brief 多版本保存，确认并公开后才展示为公开建造机会</li>
                 <li>
                   承接申请不代表认领：负责人接受后才创建建造项目并转入建造中
                 </li>
-                <li>五维评估逐项保存评级、理由与证据引用，不合成黑盒分数</li>
+                <li>交付需经需求经理审核，接受交付不等于需求已采用</li>
+                <li>
+                  「已采用」需由需求所有者或授权测试者提交真实正向反馈，再由需求经理转换
+                </li>
               </ul>
               <p className="mt-8 border-t border-white/15 pt-5 text-xs leading-6 text-white/55">
-                交付、试用反馈与「已采用」（M5）尚未开放；公开页只展示需求提出者授权的问题字段与聚合证据计数，不公开证据正文或身份。
+                公开页只展示需求提出者授权的问题字段与聚合证据计数，不公开证据正文或身份；撤回支持反馈或不再公开时，已采用案例会立即下架。
               </p>
             </aside>
           </div>
         </section>
 
         <p className="mt-8 max-w-[820px] text-xs leading-6 text-muted">
-          页面只展示来自数据库中已确认公开记录的真实数量和内容；验证、Brief
-          与建造统计只反映真实记录，交付与采用反馈（M5）开放前不会伪造。
+          页面只展示已确认公开的真实数量与内容；验证、Brief、建造与采用统计只反映真实记录，不展示演示数据。
         </p>
       </main>
 

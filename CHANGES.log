@@ -276,3 +276,17 @@
   - 提交 7b59e7e（ci: upgrade GitHub Actions to Node 24 runtimes）；经用户授权推送 origin/main：5e3c535..7b59e7e（含 db4e9c4 C-14）
   - GitHub Actions run #10（7b59e7e）success（quality job 全部步骤通过），check-run annotations_count=0，弃用警告消除；https://github.com/tyjsnz/wish_to_ship/actions/runs/53171142114
   - 文档同步：AGENTS.md / HANDOFF.md / README.md / docs/IMPLEMENTATION_STATUS.md / docs/IMPLEMENTATION_PLAN.md 更新推送状态、CI run #10 与 action 版本；未改任何业务代码或迁移
+
+[2027-01-02] 站内 /help 使用帮助页上线
+
+  - 新增 app/help/page.tsx（force-dynamic、canonical /help、getActor 驱动 SiteHeader、目录锚点与 6 节内容，对齐 docs/USER_GUIDE.md；联系邮箱取自 lib/legal/documents.ts）
+  - 入口与 SEO：app/sitemap.ts 增加 /help；components/layout/site-footer.tsx 页脚与 site-header.tsx 移动端导航增加「使用帮助」；app/sign-in/page.tsx 增加「第一次使用？查看使用帮助」；docs/USER_GUIDE.md 标注站内页面地址
+  - 测试：新增 tests/e2e/help.spec.ts（3 用例：元数据/目录/内容、入口与 sitemap、390px 无溢出）；全量校验 prettier/eslint/tsc 通过，unit 18 文件 130、integration 15 文件 72、next build exit 0、Chromium E2E 27 全过
+  - 提交 68c9d6d 已推送 origin/main；生产服务器同步源码并重建容器（保留 .env 与部署副本 compose.yaml），实测 https://wish.flacn.net/help 200、canonical/sitemap/页脚/登录页入口均生效；本地 3100 预览已用新构建重启
+
+[2027-01-02] 正式站点移除开发期与调试信息
+
+  - 用户反馈：首页「M1–M4 已落地 · 从证据到建造机会」与登录后顶栏「C-14 · 上线合规」等开发期标识不适合已发布的正式站点
+  - 统一清理面向访问者的里程碑/调试文案：app/page.tsx（当前阶段改为「完整闭环 · 从证据到采用」、闭环规则与正式能力说明）、components/layout/site-header.tsx（移除 C-14 徽标）、app/sign-in/page.tsx（移除 M1 徽标与技术术语）、app/sign-in/check-email/page.tsx（移除本地邮件捕获提示）、app/workspaces/[slug]/page.tsx（交付与采用反馈卡片改为已开放并接入 /builds）、components/wish/wish-governance-panel.tsx、modules/wish/constants.ts（状态指引改为正式表述）、app/validated/page.tsx、app/discover/page.tsx、app/build-opportunities/page.tsx（空态去开发期措辞）、docs/USER_GUIDE.md（适用版本改为正式站点）；删除未使用的 components/layout/public-placeholder.tsx
+  - 业务口径、法律文本、保留期限、数据库迁移均未改动；更新 tests/e2e/public-shell.spec.ts 禁止里程碑徽标与本地调试提示，并新增登录页断言
+  - 全量校验 prettier/eslint/tsc、unit 18/130、integration 15/72、next build、Chromium E2E 28 全过

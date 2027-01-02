@@ -67,7 +67,8 @@ export default async function WorkspaceOverviewPage({
     milestone: string;
     description: string;
     icon: typeof FlaskConical;
-    href: string | null;
+    href: string;
+    linkLabel: string;
   }> = [
     {
       title: "证据、分诊与机会评估",
@@ -76,6 +77,7 @@ export default async function WorkspaceOverviewPage({
         "在需求详情页提交样本、访谈、试用意愿与工作流数据等证据，经人工核验后按受控状态逐步推进，并填写五维机会评估。",
       icon: FlaskConical,
       href: `/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`,
+      linkLabel: "进入工作区需求",
     },
     {
       title: "Brief 与建造承接",
@@ -84,14 +86,16 @@ export default async function WorkspaceOverviewPage({
         "在需求管理页起草、确认与发布 Brief，公开后进入建造机会；负责人可审核承接申请，接受后创建建造项目并自动进入建造中。",
       icon: Rocket,
       href: `/wishes?workspaceSlug=${encodeURIComponent(workspace.slug)}`,
+      linkLabel: "进入工作区需求",
     },
     {
       title: "交付与采用反馈",
-      milestone: "M5",
+      milestone: "已开放",
       description:
-        "交付物提交、授权试用反馈与「已采用」判定尚未实现；通知随后续里程碑一并补齐。",
+        "在建造项目工作台提交进度更新与交付物，需求经理审核交付；需求所有者或授权测试者可提交试用反馈，满足采用条件后由需求经理转为「已采用」。",
       icon: FileText,
-      href: null,
+      href: "/builds",
+      linkLabel: "进入我的承接",
     },
   ];
 
@@ -251,57 +255,42 @@ export default async function WorkspaceOverviewPage({
 
       <section aria-labelledby="next-modules-title" className="mt-10">
         <p className="text-xs font-semibold tracking-[0.15em] text-green">
-          能力边界
+          工作区能力
         </p>
         <h2
           id="next-modules-title"
           className="mt-2 text-2xl font-bold tracking-[-0.025em]"
         >
-          验证已开放，Brief 与建造按里程碑推进
+          从需求验证到交付采用，全程可追溯
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          当前页面只展示真实的成员关系、角色能力与需求计数。「证据、分诊与机会评估」已在需求详情页可用；下面标注后续里程碑的模块尚未开放，因此只展示说明卡片，不提供占位按钮。
+          当前页面展示真实的成员关系、角色能力与需求计数；下列能力均已开放，可从需求详情或承接工作台进入。
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-3">
           {moduleCards.map((module) => {
             const Icon = module.icon;
-            const isOpen = module.href !== null;
             return (
               <article
                 key={module.title}
-                className={`rounded-[20px] border p-5 ${
-                  isOpen
-                    ? "border-line bg-white"
-                    : "border-dashed border-line bg-white/70"
-                }`}
+                className="rounded-[20px] border border-line bg-white p-5"
               >
                 <div className="flex items-center justify-between gap-3">
-                  <span
-                    className={`grid size-10 place-items-center rounded-xl ${
-                      isOpen
-                        ? "bg-green-soft text-green"
-                        : "bg-paper text-muted"
-                    }`}
-                  >
+                  <span className="grid size-10 place-items-center rounded-xl bg-green-soft text-green">
                     <Icon aria-hidden="true" size={19} />
                   </span>
-                  <Badge variant={isOpen ? "green" : "neutral"}>
-                    {module.milestone}
-                  </Badge>
+                  <Badge variant="green">{module.milestone}</Badge>
                 </div>
                 <h3 className="mt-5 font-bold">{module.title}</h3>
                 <p className="mt-2 text-sm leading-6 text-muted">
                   {module.description}
                 </p>
-                {module.href ? (
-                  <Link
-                    href={module.href}
-                    className="mt-4 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-green hover:underline"
-                  >
-                    进入工作区需求
-                    <ArrowRight aria-hidden="true" size={14} />
-                  </Link>
-                ) : null}
+                <Link
+                  href={module.href}
+                  className="mt-4 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-green hover:underline"
+                >
+                  {module.linkLabel}
+                  <ArrowRight aria-hidden="true" size={14} />
+                </Link>
               </article>
             );
           })}

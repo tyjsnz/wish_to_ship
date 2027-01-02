@@ -208,7 +208,7 @@ export default async function BuildOpportunitiesPage({
                   : "暂时还没有公开建造机会"}
               </h3>
               <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
-                这里不会用演示数据填充。只有需求经人工验证、Brief
+                只有需求经人工验证、Brief
                 完整并确认、发布为公开且进入「待建造」后，才会出现在本列表。
                 当前筛选条件不会展示草稿或私有 Brief。
               </p>

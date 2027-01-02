@@ -50,7 +50,7 @@ export default async function SignInPage({
         className="mx-auto grid w-full max-w-[1100px] flex-1 gap-8 px-4 py-10 sm:px-7 sm:py-16 lg:grid-cols-[1fr_0.9fr] lg:items-center lg:gap-16"
       >
         <section aria-labelledby="sign-in-title">
-          <Badge variant="green">M1 · 身份与工作区</Badge>
+          <Badge variant="green">邮箱魔法链接登录</Badge>
           <h1
             id="sign-in-title"
             className="mt-5 text-3xl leading-tight font-bold tracking-[-0.035em] sm:text-4xl"
@@ -81,7 +81,7 @@ export default async function SignInPage({
                 size={18}
               />
               <span>
-                会话由认证库在服务端解析；角色与工作区权限始终由服务端检查。
+                会话、角色与工作区权限始终由服务端校验，登录链接仅限本人使用。
               </span>
             </li>
           </ul>

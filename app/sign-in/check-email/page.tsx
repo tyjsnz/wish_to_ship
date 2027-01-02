@@ -12,8 +12,6 @@ export const metadata: Metadata = {
 };
 
 export default function CheckEmailPage() {
-  const localCaptureHint = process.env.NODE_ENV !== "production";
-
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader actor={null} />
@@ -34,15 +32,6 @@ export default function CheckEmailPage() {
           <Notice className="mt-6" tone="info">
             没有收到？请检查垃圾邮件，或稍等片刻后重新发送。链接只能使用一次，过期后需要重新登录。
           </Notice>
-          {localCaptureHint ? (
-            <Notice className="mt-4" tone="warning">
-              本地开发/测试环境使用本地邮件捕获器，邮件保存在仓库的
-              <code className="mx-1 rounded bg-white px-1.5 py-0.5 text-xs">
-                .tmp/mail
-              </code>
-              目录，控制台不会打印登录链接。
-            </Notice>
-          ) : null}
           <Link
             href="/sign-in"
             className="mt-7 inline-flex items-center gap-1.5 text-sm font-semibold text-green hover:underline"

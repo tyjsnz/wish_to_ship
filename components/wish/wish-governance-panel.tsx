@@ -301,13 +301,7 @@ export function WishGovernancePanel({
         <h3 className="text-sm font-bold">推进到下一阶段</h3>
         {transitions.length === 0 ? (
           <p className="mt-2 text-xs leading-5 text-muted">
-            当前状态下没有可执行的转换。
-            {status === "building"
-              ? "（交付与采用属于后续里程碑 M5，当前尚未开放。）"
-              : null}
-            {status === "shipped" || status === "adopted"
-              ? "（后续里程碑 M5 的流转尚未开放。）"
-              : null}
+            当前状态下没有可执行的状态转换。
           </p>
         ) : (
           <>
@@ -361,8 +355,7 @@ export function WishGovernancePanel({
           </>
         )}
         <p className="mt-3 text-xs leading-5 text-muted">
-          Brief 起草、待建造与建造已按 M4
-          开放（待建造需通过准入检查；建造由接受承接申请自动进入）；交付与采用（M5）仍按里程碑边界等待，不会跳过确定性阶段。
+          状态只能沿受控路径推进：待建造需通过准入检查，建造由接受承接申请自动进入，交付与采用需经过真实交付与授权试用反馈，不会跳过确定性阶段。
         </p>
         {transitionError ? (
           <Notice tone="error" className="mt-3">

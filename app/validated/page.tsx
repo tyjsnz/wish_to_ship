@@ -50,7 +50,7 @@ export default async function ValidatedPage() {
         </div>
 
         <Notice tone="info" className="mt-6">
-          「已采用（adopted）」必须等交付后由授权试用者给出真实反馈、确认核心问题被解决（M5）；付费意愿声明也不等于实际付款。
+          「已验证」不等于已交付或已采用；「已采用」需经过真实交付与授权试用者反馈、确认核心问题被解决，付费意愿声明也不等于实际付款。
         </Notice>
 
         <section aria-label="已验证需求列表" className="mt-8">
@@ -83,7 +83,7 @@ export default async function ValidatedPage() {
                 暂时还没有进入「已验证」的公开需求
               </h3>
               <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
-                这里不会用演示数据填充。真实需求需依次经过分诊与验证流程，由有权限的管理者或平台审核员确认后才进入本列表。
+                真实需求需依次经过分诊与验证流程，由有权限的管理者或平台审核员确认后才进入本列表。
               </p>
               <Link
                 href="/discover"
