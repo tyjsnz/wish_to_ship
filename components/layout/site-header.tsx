@@ -33,6 +33,7 @@ export async function SiteHeader({ actor = null }: { actor?: Actor | null }) {
         { href: "/builds", label: "我的承接" },
         { href: "/notifications", label: notificationLabel },
         { href: "/workspaces", label: "我的工作区" },
+        { href: "/help", label: "使用帮助" },
         // 2027-01-01 C-14: account data export / deletion page.
         { href: "/account", label: "账号与数据" },
         ...(actor.isPlatformModerator

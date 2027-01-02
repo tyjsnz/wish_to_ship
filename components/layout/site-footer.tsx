@@ -13,7 +13,15 @@ export function SiteFooter() {
     <footer className="border-t border-line">
       <div className="mx-auto flex max-w-[1220px] flex-col gap-3 px-4 py-8 text-xs leading-6 text-muted sm:px-7">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p>Wish to Ship · 从真实问题到被采用的产品</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p>Wish to Ship · 从真实问题到被采用的产品</p>
+            <Link
+              href="/help"
+              className="font-semibold text-green underline decoration-green/40 underline-offset-2 transition-colors hover:text-[#0f5a42]"
+            >
+              使用帮助
+            </Link>
+          </div>
           <nav
             aria-label="法律与规则"
             className="flex flex-wrap gap-x-4 gap-y-1"

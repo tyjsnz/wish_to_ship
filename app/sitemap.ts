@@ -17,6 +17,8 @@ const PUBLIC_STATIC_PATHS: Array<{
   { path: "/validated", priority: 0.7, changeFrequency: "daily" },
   { path: "/build-opportunities", priority: 0.8, changeFrequency: "daily" },
   { path: "/shipped", priority: 0.7, changeFrequency: "daily" },
+  // 2027-01-02: public in-site user guide.
+  { path: "/help", priority: 0.5, changeFrequency: "weekly" as const },
   // 2027-01-01 C-14 (ADR-0009 §1.2): public legal pages.
   { path: "/privacy", priority: 0.4, changeFrequency: "weekly" as const },
   { path: "/terms", priority: 0.4, changeFrequency: "weekly" as const },

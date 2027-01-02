@@ -118,7 +118,13 @@ export default async function SignInPage({
             >
               《隐私政策》
             </Link>
-            。
+            。{" "}
+            <Link
+              href="/help"
+              className="font-semibold text-green underline underline-offset-2 hover:text-[#0f5a42]"
+            >
+              第一次使用？查看使用帮助
+            </Link>
           </p>
           <Link
             href="/"

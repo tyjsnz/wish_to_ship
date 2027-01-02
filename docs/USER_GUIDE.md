@@ -1,6 +1,7 @@
 # Wish to Ship 使用帮助
 
 - 线上地址：<https://wish.flacn.net>
+- 站内帮助页：<https://wish.flacn.net/help>（与本文档内容一致）
 - 适用版本：M0–M6 + C-14（2027-01-02 部署）
 - 联系与反馈：`tyjsnz@gmail.com`
 
