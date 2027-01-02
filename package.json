@@ -29,6 +29,8 @@
     "moderator:revoke": "node scripts/set-moderator.mjs --revoke",
     "email:outbox": "node scripts/process-email-outbox.mjs",
     "retention:cleanup": "node scripts/run-retention-cleanup.mjs",
+    "ideas:sync": "node scripts/sync-idea-digest.mjs --apply",
+    "ideas:sync:plan": "node scripts/sync-idea-digest.mjs --dry-run",
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
   },
   "dependencies": {

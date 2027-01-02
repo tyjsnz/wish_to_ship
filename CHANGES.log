@@ -290,3 +290,9 @@
   - 统一清理面向访问者的里程碑/调试文案：app/page.tsx（当前阶段改为「完整闭环 · 从证据到采用」、闭环规则与正式能力说明）、components/layout/site-header.tsx（移除 C-14 徽标）、app/sign-in/page.tsx（移除 M1 徽标与技术术语）、app/sign-in/check-email/page.tsx（移除本地邮件捕获提示）、app/workspaces/[slug]/page.tsx（交付与采用反馈卡片改为已开放并接入 /builds）、components/wish/wish-governance-panel.tsx、modules/wish/constants.ts（状态指引改为正式表述）、app/validated/page.tsx、app/discover/page.tsx、app/build-opportunities/page.tsx（空态去开发期措辞）、docs/USER_GUIDE.md（适用版本改为正式站点）；删除未使用的 components/layout/public-placeholder.tsx
   - 业务口径、法律文本、保留期限、数据库迁移均未改动；更新 tests/e2e/public-shell.spec.ts 禁止里程碑徽标与本地调试提示，并新增登录页断言
   - 全量校验 prettier/eslint/tsc、unit 18/130、integration 15/72、next build、Chromium E2E 28 全过
+
+[2027-01-02] 每日创意拆解同步到站点公开内容
+
+  - 只读解析 C:\Users\Administrator\Documents\idea 下 04/05/06 期发布文案（LeafInn 植物酒店、NestAudit 验巢、CubeDen 安库迷你仓），每期拆出 5 条需求共 15 条，按受控状态流转补齐状态历史、公开证据、五维评估、Brief、承接申请、建造项目、交付与授权试用反馈
+  - 新增 scripts/sync-idea-digest.mjs（确定性 UUID + ON CONFLICT DO NOTHING 幂等；支持 --apply、--sql、--prod-ssh、--dry-run；04–06 策展，07+ 通用解析），package.json 增加 ideas:sync / ideas:sync:plan；更新 tests/integration/m4-brief-opportunities.test.ts 以兼容已有公开机会数据；docs/OPERATIONS.md 增加 §9 每日创意内容同步
+  - 本地与生产库均已同步：discover 15 条、validated 6 条、build-opportunities 3 条、shipped 3 条；全量校验 prettier/eslint/tsc、unit 18/130、integration 15/72、Chromium E2E 28 全过

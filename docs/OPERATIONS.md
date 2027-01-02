@@ -240,3 +240,32 @@ C-14 工程实现已补齐以下事项（ADR-0009）：隐私政策/服务条款
 - 站点目前无自助“删除内容”入口：注销账号时会保留其 authored 内容并匿名化归属（ADR-0009 §1.4）；如需彻底删除某条内容，由运维按数据库备份/审计流程人工处理。
 - 站内通知列表仍最多返回最近 100 条、无分页；`/notifications` 头部未读数每次渲染实时查询。
 - 未实现数据库读写分离、Redis 缓存或分布式限流；当前单实例/小规模部署足够，水平扩展时 `rate_limit_counters` 与 outbox 均可安全共享（outbox 使用 `SKIP LOCKED`）。
+
+## 9. 每日创意内容同步（站点内容运营）
+
+站点公开内容来自 `C:\Users\Administrator\Documents\idea\<期号>\发布文案.md`（期号按 04、05、06、07… 每日递增）。同步脚本 `scripts/sync-idea-digest.mjs` 只读该目录，不修改或删除其中的任何文件：
+
+- 按期号与模块拆分为需求（默认每期 5 条），覆盖 `submitted` / `validated` / `build_ready` / `adopted` 四个阶段，并补齐状态历史、公开证据、五维评估、Brief、承接申请、建造项目、交付与授权试用反馈，使 `/discover`、`/validated`、`/build-opportunities`、`/shipped` 均有真实结构化内容。
+- 所有行使用确定性 UUID + `ON CONFLICT DO NOTHING`，重复运行完全幂等；仅新增期次会插入新数据。
+- 内容身份使用不可登录的专用运营账号（`editor@idea.wish.flacn.net`、`builder@idea.wish.flacn.net`、`tester-a/b/c@idea.wish.flacn.net`），无任何 Auth.js 凭据，不会与真实用户混淆。
+- 已内置 04（LeafInn 植物酒店）、05（NestAudit 验巢）、06（CubeDen 安库迷你仓）的策展内容；07 及之后的新期次由通用解析器自动提取创意名、钩子、五个系统模块与公开数据点，按同一套规则生成。
+
+常用命令（本机需能访问 `C:\Users\Administrator\Documents\idea`，且本机 PostgreSQL 与 `ssh aliyun` 可用）：
+
+```bash
+node scripts/sync-idea-digest.mjs --dry-run                    # 预览将同步的期次与统计
+node scripts/sync-idea-digest.mjs --apply --prod-ssh aliyun    # 一键同步到本地与生产
+pnpm ideas:sync                                               # 仅同步本地库
+node scripts/sync-idea-digest.mjs --sql .tmp/idea-sync.sql     # 仅生成幂等 SQL（供离线导入）
+```
+
+生产同步通过 `ssh aliyun` 把 SQL 传给 `docker compose exec -T postgres psql`，无需在宿主机暴露数据库端口或存放数据库密码。同步后核验：
+
+```bash
+curl -fsS https://wish.flacn.net/discover | grep -o 'data-testid="discover-total">[0-9]*'
+curl -fsS https://wish.flacn.net/validated | grep -o 'data-testid="validated-total">[0-9]*'
+curl -fsS https://wish.flacn.net/build-opportunities | grep -o 'data-testid="opportunities-total">[0-9]*'
+curl -fsS https://wish.flacn.net/shipped | grep -o 'data-testid="shipped-total">[0-9]*'
+```
+
+自动化：每日 19:00 的定时任务会扫描创意目录并运行上述一键同步；若某天没有新期次，脚本不会产生任何新行。新增期次若包含与既有策展不同的结构，可按需在 `CURATED` 中补充该期号的策展条目后重跑（幂等，不会改动已写入的行）。

@@ -661,6 +661,15 @@ describe("M4 public build opportunities (AT-014)", () => {
   it("only lists Briefs that are published+public+confirmed on a public build_ready Wish with consent", async () => {
     const owner = await fixture.identity("m4oppowner");
     const verifier = await fixture.identity("m4oppverifier");
+    const baselineRes = await listOpportunities();
+    const baselineTotal = (await baselineRes.json()).total as number;
+    const baselineAutomationRes = await listOpportunities(
+      "category=automation",
+    );
+    const baselineAutomation = (await baselineAutomationRes.json())
+      .total as number;
+    const baselineDataSyncRes = await listOpportunities("category=data_sync");
+    const baselineDataSync = (await baselineDataSyncRes.json()).total as number;
 
     // A: validated, no Brief.
     const wishA = await makeWish(owner);
@@ -702,12 +711,23 @@ describe("M4 public build opportunities (AT-014)", () => {
     const list = await listOpportunities();
     expect(list.status).toBe(200);
     const listBody = await list.json();
-    expect(listBody.total).toBe(1);
-    expect(listBody.items).toHaveLength(1);
-    expect(listBody.items[0].briefId).toBe(briefD);
-    expect(Object.keys(listBody.items[0]).sort()).toEqual(
-      OPPORTUNITY_SUMMARY_KEYS,
+    // Pre-existing published opportunities (e.g. curated content) may coexist.
+    expect(listBody.total).toBe(baselineTotal + 1);
+    const target = listBody.items.find(
+      (item: { briefId: string }) => item.briefId === briefD,
     );
+    expect(target).toBeDefined();
+    expect(
+      listBody.items.some(
+        (item: { briefId: string }) => item.briefId === briefB,
+      ),
+    ).toBe(false);
+    expect(
+      listBody.items.some(
+        (item: { briefId: string }) => item.briefId === briefC,
+      ),
+    ).toBe(false);
+    expect(Object.keys(target).sort()).toEqual(OPPORTUNITY_SUMMARY_KEYS);
     expect(JSON.stringify(listBody)).not.toContain(owner.email);
     expect(JSON.stringify(listBody)).not.toContain(owner.actor.id);
     expect(JSON.stringify(listBody)).not.toContain("ownerUserId");
@@ -749,9 +769,9 @@ describe("M4 public build opportunities (AT-014)", () => {
     );
     expect((await qMiss.json()).total).toBe(0);
     const catMatch = await listOpportunities("category=automation");
-    expect((await catMatch.json()).total).toBe(1);
+    expect((await catMatch.json()).total).toBe(baselineAutomation + 1);
     const catMiss = await listOpportunities("category=data_sync");
-    expect((await catMiss.json()).total).toBe(0);
+    expect((await catMiss.json()).total).toBe(baselineDataSync);
     // Invalid category -> 400 VALIDATION_ERROR.
     expect((await listOpportunities("category=BAD!")).status).toBe(400);
 
@@ -761,7 +781,9 @@ describe("M4 public build opportunities (AT-014)", () => {
       reason: "测试结束后归档",
     });
     expect(archived.status).toBe(200);
-    expect((await (await listOpportunities()).json()).total).toBe(0);
+    expect((await (await listOpportunities()).json()).total).toBe(
+      baselineTotal,
+    );
     expect((await getOpportunity(briefD)).status).toBe(404);
   });
 });
